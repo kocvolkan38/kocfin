@@ -19,6 +19,7 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import type { ClockSchedule } from '../types';
+import { assetUrl } from '../game/assets';
 
 
 interface HeaderProps {
@@ -87,21 +88,23 @@ export const Header: React.FC<HeaderProps> = ({
             <span>Finans Paneli</span>
           </button>
         )}
-        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-sky-500 to-emerald-400 p-0.5 shadow-lg shadow-indigo-500/20 flex items-center justify-center shrink-0">
-          <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center font-pixel text-emerald-400 text-xs">
-            KF
-          </div>
+        <div className="h-9 sm:h-10 px-1.5 rounded-xl bg-[#091326] border border-amber-300/25 shadow-lg shadow-slate-950/40 flex items-center justify-center shrink-0">
+          <img
+            src={assetUrl('logo-dark.png')}
+            alt="KOÇFİN"
+            className="h-7 sm:h-8 w-auto object-contain"
+          />
         </div>
         <div>
           <div className="flex items-center gap-2">
-            <span className="font-bold text-base tracking-tight text-white flex items-center gap-1.5">
-              KocFin
+            <span className="font-bold text-sm sm:text-base tracking-tight text-white flex items-center gap-1.5">
+              KOÇFİN Ofis
               <span className="text-[10px] uppercase font-pixel tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                 {isDemoMode ? 'Web Demo' : 'Live'}
               </span>
             </span>
           </div>
-          <p className="text-[11px] text-slate-400 font-mono">
+          <p className="text-[11px] text-slate-400 font-mono hidden sm:block">
             Nemotron AI Çoklu-Ajan Portföy İstasyonu
           </p>
         </div>

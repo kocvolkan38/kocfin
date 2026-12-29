@@ -29,6 +29,7 @@ import {
   setLocalNimKey,
   setLocalNimModel,
 } from '../../config/appMeta';
+import { assetUrl } from '../../game/assets';
 import { testDirectNimConnection } from '../../services/directNimClient';
 import {
   emitAppNotification,
@@ -221,11 +222,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Ayarlar, Bildirimler & Güncellemeler</h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          KocFin v{APP_VERSION} • {isNativeAndroid() ? 'Android APK (Doğrudan Model Bağlantısı)' : 'Web Platformu'}
-        </p>
+      <div className="flex items-center gap-3.5">
+        <div className="p-2 rounded-2xl bg-[#091326] border border-amber-300/25 shadow-md shrink-0">
+          <img
+            src={assetUrl('logo-dark.png')}
+            alt="KOÇFİN"
+            className="h-11 w-auto object-contain"
+          />
+        </div>
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Ayarlar, Bildirimler & Güncellemeler</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            KOÇFİN v{APP_VERSION} • {isNativeAndroid() ? 'Android APK (Doğrudan Model Bağlantısı)' : 'Web Platformu'}
+          </p>
+        </div>
       </div>
 
       {/* 1. Direct NVIDIA NIM AI Connection (NO server URL required!) */}

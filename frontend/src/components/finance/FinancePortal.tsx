@@ -406,8 +406,12 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
             mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
           }`}
         >
-          <div className="lg:hidden flex items-center justify-between pb-2 mb-2 border-b border-slate-200 dark:border-slate-800">
-            <span className="font-bold text-sm">KocFin Menü</span>
+          <div className="lg:hidden flex items-center justify-between pb-2.5 mb-2 border-b border-slate-200 dark:border-slate-800">
+            <img
+              src={assetUrl(isDarkTheme ? 'logo-dark.png' : 'logo.png')}
+              alt="KOÇFİN"
+              className="h-8 w-auto object-contain"
+            />
             <button onClick={() => setMobileMenuOpen(false)} className="p-1 text-slate-400"><X size={16} /></button>
           </div>
 

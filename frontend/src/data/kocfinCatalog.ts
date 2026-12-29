@@ -772,6 +772,7 @@ export const INDICATORS_GUIDE = [
 ];
 
 export const VERSION_HISTORY = [
+  { version: 'v3.4.0', date: '29 Aralık 2026', title: 'Özel KOÇFİN Logosu: Android Simge, Açılış Ekranı & Tüm Arayüz Entegrasyonu', items: ['Tasarlanan KOÇFİN logosu temizlenip ortalanarak tüm Android launcher simgelerine (adaptif + yuvarlak + standart), Android 8-15 native açılış ekranına (splash), web favicon/touch ikonuna, Pixel Ofis üst başlığına, Ayarlar ve uygulama içi açılış ekranına uygulandı.'] },
   { version: 'v3.3.3', date: '29 Aralık 2026', title: 'Android Haber Kaynağı Tarayıcı Köprüsü (Kaynağa Git Düzeltmesi)', items: ['Haber detayındaki "Kaynağa Git" butonu Android APK içinde doğrudan sistem tarayıcısını (Intent.ACTION_VIEW) açacak şekilde native köprüye bağlandı; RSS link/guid ayrıştırması güçlendirildi.'] },
   { version: 'v3.3.2', date: '29 Aralık 2026', title: 'Volkan Reddedilen Karar Bildirimlerinin Kaldırılması', items: ['Volkan tarafından reddedilen/bekletilen enstrümanlar için artık bildirim gönderilmez; yalnızca onaylanan portföy kararları bildirim üretir.'] },
   { version: 'v3.3.1', date: '29 Aralık 2026', title: 'Otonom Tarama & Detay Sayfası Canlı OHLC Skor Eşitlemesi', items: ['Otonom Tarama, BIST/NASDAQ tabloları ve Hisse/Emtia detay sayfalarının tamamı artık birebir aynı canlı 3 aylık Yahoo OHLC mum verilerinden skor hesaplar; detayda 43/100 çıkan bir varlığın taramada farklı skorla portföye eklenmesi tamamen giderildi.'] },

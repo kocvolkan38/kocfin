@@ -13,8 +13,9 @@ import { FinancePortal } from './components/finance/FinancePortal';
 import type { AutonomousScanReport } from './components/finance/ModelPortfolioView';
 import { NotificationToast } from './components/NotificationToast';
 import { cloneLayout, createDefaultLayout } from './game/layout/defaultLayout';
+import { assetUrl } from './game/assets';
 import { soundEngine } from './utils/sound';
-import { getLocalNimModel, isNativeAndroid, setLocalNimKey, setLocalNimModel } from './config/appMeta';
+import { APP_VERSION, getLocalNimModel, isNativeAndroid, setLocalNimKey, setLocalNimModel } from './config/appMeta';
 import { generateDirectNimAnalysis, hasLocalNimKey } from './services/directNimClient';
 import {
   clearNotificationHistory,
@@ -117,6 +118,17 @@ export const App: React.FC = () => {
 
   const [activeView, setActiveView] = useState<'finance' | 'pixel'>('finance');
   const [pendingFocusAgentId, setPendingFocusAgentId] = useState<AgentId | null>(null);
+  const [splashStage, setSplashStage] = useState<'visible' | 'fading' | 'hidden'>('visible');
+
+  // Branded KOÇFİN launch splash screen (Android APK & Web startup)
+  useEffect(() => {
+    const t1 = window.setTimeout(() => setSplashStage('fading'), 1150);
+    const t2 = window.setTimeout(() => setSplashStage('hidden'), 1550);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, []);
 
   // Core UI state
   const [isDarkTheme, setIsDarkTheme] = useState(true);
@@ -1484,6 +1496,30 @@ export const App: React.FC = () => {
 
   return (
     <div className={`min-h-screen ${isDarkTheme ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'} relative`}>
+      {/* Branded KOÇFİN Launch Splash Screen */}
+      {splashStage !== 'hidden' && (
+        <div
+          className={`fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#091326] transition-opacity duration-400 ${
+            splashStage === 'fading' ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
+        >
+          <div className="relative flex flex-col items-center gap-5 px-8">
+            <div className="absolute -inset-12 rounded-full bg-amber-300/10 blur-3xl pointer-events-none" />
+            <img
+              src={assetUrl('logo-dark.png')}
+              alt="KOÇFİN — Finansal Piyasa Analizleri"
+              className="relative w-52 sm:w-64 h-auto object-contain drop-shadow-[0_8px_28px_rgba(242,216,167,0.22)] animate-pulse"
+            />
+            <div className="relative w-36 h-1 rounded-full bg-slate-800 overflow-hidden">
+              <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-amber-300 via-yellow-200 to-emerald-400 animate-pulse" />
+            </div>
+            <span className="relative text-[11px] font-mono tracking-widest text-amber-200/70 uppercase">
+              v{APP_VERSION} • AI Portföy & Piyasa Platformu
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Global In-App Notification Toast (Clickable -> Deep-Links to Target Page!) */}
       <NotificationToast
         toast={activeToast}
