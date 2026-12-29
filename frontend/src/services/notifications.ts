@@ -207,6 +207,14 @@ export async function emitAppNotification(
   appendNotificationHistory(item);
   toastListeners.forEach(fn => fn(item));
 
+  // Suppress OS/Android/Browser push notifications when the app is open in foreground!
+  // In-app toast already shows inside the app; OS push fires ONLY when app is backgrounded.
+  const isForeground =
+    typeof document !== 'undefined' && document.visibilityState === 'visible';
+  if (isForeground) {
+    return item;
+  }
+
   if (isNativeAndroid()) {
     try {
       notifCounter = (notifCounter + 1) % 900000;

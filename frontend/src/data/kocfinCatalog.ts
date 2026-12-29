@@ -104,80 +104,80 @@ export const STOCK_CATALOG: StockProfile[] = [
   // BIST 30
   {
     symbol: 'THYAO', name: 'Türk Hava Yolları', market: 'BIST', sector: 'Ulaştırma', industry: 'Havayolu Taşımacılığı',
-    ceo: 'Bilal Ekşi', currency: 'TRY', basePrice: 312.25, changePct: 2.15, volumeLabel: '₺8.4 Mr',
+    ceo: 'Bilal Ekşi', currency: 'TRY', basePrice: 335.75, changePct: 0.67, volumeLabel: '₺8.4 Mr',
     description: 'Dünyanın en çok ülkesine uçan bayrak taşıyıcı havayolu. Kargo gelirleri ve yüksek yolcu doluluk oranlarıyla BIST 30 lokomotifidir.',
     peRatio: 4.8, pbRatio: 0.92, roe: 24.5, netMargin: 16.2, growthRate: 28.4,
   },
   {
     symbol: 'ASELS', name: 'Aselsan Elektronik', market: 'BIST', sector: 'Savunma', industry: 'Savunma & Havacılık Elektroniği',
-    ceo: 'Ahmet Akyol', currency: 'TRY', basePrice: 68.40, changePct: 1.85, volumeLabel: '₺5.1 Mr',
+    ceo: 'Ahmet Akyol', currency: 'TRY', basePrice: 386.75, changePct: 5.96, volumeLabel: '₺6.9 Mr',
     description: 'Radar, elektro-optik, haberleşme ve hava savunma sistemlerinde Türkiye lideri; güçlü bakiye sipariş defteri ve ihracat ivmesi.',
     peRatio: 18.2, pbRatio: 2.65, roe: 17.8, netMargin: 15.1, growthRate: 34.0,
   },
   {
     symbol: 'KCHOL', name: 'Koç Holding', market: 'BIST', sector: 'Holding', industry: 'Çeşitlendirilmiş Holding',
-    ceo: 'Levent Çakıroğlu', currency: 'TRY', basePrice: 184.80, changePct: 0.95, volumeLabel: '₺4.7 Mr',
+    ceo: 'Levent Çakıroğlu', currency: 'TRY', basePrice: 181.80, changePct: 2.42, volumeLabel: '₺4.7 Mr',
     description: 'Enerji (Tüpraş), otomotiv (Ford Otosan, Tofaş), dayanıklı tüketim (Arçelik) ve finans (Yapı Kredi) lideri ana sanayi holdingi.',
     peRatio: 6.9, pbRatio: 1.08, roe: 19.2, netMargin: 8.4, growthRate: 21.5,
   },
   {
     symbol: 'BIMAS', name: 'BİM Birleşik Mağazalar', market: 'BIST', sector: 'Perakende', industry: 'Gıda Perakendeciliği',
-    ceo: 'Haluk Dortluoğlu', currency: 'TRY', basePrice: 482.50, changePct: -0.35, volumeLabel: '₺3.9 Mr',
+    ceo: 'Haluk Dortluoğlu', currency: 'TRY', basePrice: 405.00, changePct: 4.11, volumeLabel: '₺3.9 Mr',
     description: 'Türkiye, Fas ve Mısır genelinde 12.000+ mağaza ağıyla yüksek nakit akışı üreten defansif perakende lideri.',
     peRatio: 15.4, pbRatio: 3.10, roe: 28.1, netMargin: 4.9, growthRate: 38.2,
   },
   {
     symbol: 'GARAN', name: 'Garanti BBVA', market: 'BIST', sector: 'Bankacılık', industry: 'Ticari Bankacılık',
-    ceo: 'Mahmut Akten', currency: 'TRY', basePrice: 126.90, changePct: 2.40, volumeLabel: '₺6.2 Mr',
+    ceo: 'Mahmut Akten', currency: 'TRY', basePrice: 142.90, changePct: 3.33, volumeLabel: '₺6.2 Mr',
     description: 'Yüksek özkaynak kârlılığı, dijital bankacılık penetrasyonu ve güçlü sermaye yeterlilik rasyosuyla özel bankacılık lideri.',
     peRatio: 5.2, pbRatio: 1.62, roe: 33.4, netMargin: 28.0, growthRate: 41.0,
   },
   {
     symbol: 'TUPRS', name: 'Tüpraş Rafinerileri', market: 'BIST', sector: 'Enerji', industry: 'Petrol Rafinajı',
-    ceo: 'İbrahim Yelmenoğlu', currency: 'TRY', basePrice: 159.40, changePct: 1.12, volumeLabel: '₺4.2 Mr',
+    ceo: 'İbrahim Yelmenoğlu', currency: 'TRY', basePrice: 356.00, changePct: 1.42, volumeLabel: '₺4.2 Mr',
     description: 'Türkiye rafinaj kapasitesinin lideri; güçlü temettü politikası ve sürdürülebilir havacılık yakıtı (SAF) yatırımları.',
     peRatio: 7.4, pbRatio: 1.38, roe: 21.6, netMargin: 9.8, growthRate: 16.5,
   },
   {
     symbol: 'EREGL', name: 'Ereğli Demir Çelik', market: 'BIST', sector: 'Sanayi', industry: 'Demir & Çelik',
-    ceo: 'Niyazi Aşkın Peker', currency: 'TRY', basePrice: 49.80, changePct: 0.60, volumeLabel: '₺2.8 Mr',
+    ceo: 'Niyazi Aşkın Peker', currency: 'TRY', basePrice: 31.64, changePct: 2.39, volumeLabel: '₺2.8 Mr',
     description: 'Türkiye’nin en büyük entegre yassı çelik üreticisi; maden sahaları ve yeşil çelik dönüşüm yatırımlarıyla öne çıkıyor.',
     peRatio: 13.8, pbRatio: 0.78, roe: 8.4, netMargin: 6.2, growthRate: 12.1,
   },
   // NASDAQ 100
   {
     symbol: 'NVDA', name: 'NVIDIA Corporation', market: 'NASDAQ', sector: 'Teknoloji', industry: 'Yarı İletkenler & Yapay Zeka',
-    ceo: 'Jensen Huang', currency: 'USD', basePrice: 138.45, changePct: 3.80, volumeLabel: '$32.4B',
+    ceo: 'Jensen Huang', currency: 'USD', basePrice: 141.85, changePct: 0.01, volumeLabel: '$32.4B',
     description: 'Yapay zeka (AI), veri merkezleri, Blackwell GPU mimarisi ve CUDA yazılım ekosistemiyle küresel AI devriminin lideri.',
     peRatio: 52.4, pbRatio: 38.6, roe: 88.0, netMargin: 55.0, growthRate: 115.0,
   },
   {
     symbol: 'AAPL', name: 'Apple Inc.', market: 'NASDAQ', sector: 'Teknoloji', industry: 'Tüketici Elektroniği & Servisler',
-    ceo: 'Tim Cook', currency: 'USD', basePrice: 232.10, changePct: 1.10, volumeLabel: '$11.8B',
+    ceo: 'Tim Cook', currency: 'USD', basePrice: 343.76, changePct: -0.55, volumeLabel: '$11.8B',
     description: 'iPhone, Mac, Apple Silicon ve yüksek marjlı Apple Services + Apple Intelligence ekosistemiyle küresel teknoloji devi.',
     peRatio: 34.2, pbRatio: 48.5, roe: 142.0, netMargin: 26.0, growthRate: 6.5,
   },
   {
     symbol: 'MSFT', name: 'Microsoft Corporation', market: 'NASDAQ', sector: 'Teknoloji', industry: 'Bulut Bilişim & Kurumsal AI',
-    ceo: 'Satya Nadella', currency: 'USD', basePrice: 418.50, changePct: 0.95, volumeLabel: '$9.6B',
+    ceo: 'Satya Nadella', currency: 'USD', basePrice: 463.73, changePct: -0.62, volumeLabel: '$9.6B',
     description: 'Azure bulut altyapısı, Copilot AI lisanslamaları, Microsoft 365 ve OpenAI iş birliğiyle kurumsal yazılım lideri.',
     peRatio: 36.8, pbRatio: 12.8, roe: 38.0, netMargin: 36.0, growthRate: 15.4,
   },
   {
     symbol: 'GOOGL', name: 'Alphabet Inc. (Google)', market: 'NASDAQ', sector: 'İletişim', industry: 'Arama, Bulut & Yapay Zeka',
-    ceo: 'Sundar Pichai', currency: 'USD', basePrice: 184.20, changePct: 1.55, volumeLabel: '$6.4B',
+    ceo: 'Sundar Pichai', currency: 'USD', basePrice: 290.16, changePct: -0.94, volumeLabel: '$6.4B',
     description: 'Google Arama, YouTube, Google Cloud, DeepMind Gemini yapay zeka modelleri ve Waymo otonom sürüş teknolojilerinin sahibi.',
     peRatio: 23.1, pbRatio: 6.8, roe: 31.0, netMargin: 27.5, growthRate: 14.2,
   },
   {
     symbol: 'TSLA', name: 'Tesla, Inc.', market: 'NASDAQ', sector: 'Otomotiv', industry: 'EV, Enerji Depolama & Otonomi',
-    ceo: 'Elon Musk', currency: 'USD', basePrice: 264.80, changePct: -1.45, volumeLabel: '$19.2B',
+    ceo: 'Elon Musk', currency: 'USD', basePrice: 385.83, changePct: -1.95, volumeLabel: '$19.2B',
     description: 'Elektrikli araçlar, Megapack enerji depolama sistemleri, FSD otonom sürüş ve Optimus insansı robot üreticisi.',
     peRatio: 84.5, pbRatio: 16.2, roe: 19.0, netMargin: 8.2, growthRate: 5.4,
   },
   {
     symbol: 'AMD', name: 'Advanced Micro Devices', market: 'NASDAQ', sector: 'Teknoloji', industry: 'Yarı İletkenler',
-    ceo: 'Lisa Su', currency: 'USD', basePrice: 156.30, changePct: 2.25, volumeLabel: '$7.1B',
+    ceo: 'Lisa Su', currency: 'USD', basePrice: 484.13, changePct: 0.63, volumeLabel: '$7.1B',
     description: 'EPYC sunucu işlemcileri ve Instinct MI325X yapay zeka hızlandırıcılarıyla veri merkezi pazarında güçlü yükseliş.',
     peRatio: 44.0, pbRatio: 4.5, roe: 12.4, netMargin: 18.0, growthRate: 24.0,
   },
@@ -379,19 +379,19 @@ export const TEFAS_FUNDS_CATALOG: TefasFundItem[] = [
 ];
 
 export const COMMODITIES_CATALOG: CommodityItem[] = [
-  { id: 'ONS ALTIN', symbol: 'GC=F', name: 'Ons Altın (COMEX XAU/USD)', category: 'Değerli Metal', currency: 'USD', unit: '$/oz', price: 2695.5, changePct: 0.78, dayHigh: 2712.0, dayLow: 2678.4, description: 'Küresel güvenli liman ve merkez bankası rezerv talebinin ana göstergesi.' },
-  { id: 'GRAM ALTIN', symbol: 'GAU/TRY', name: 'Gram Altın (TL)', category: 'Değerli Metal', currency: 'TRY', unit: '₺/gr', price: 2964.2, changePct: 0.85, dayHigh: 2980.0, dayLow: 2941.5, description: 'Ons Altın / 31.1035 × USD/TRY spot kuru üzerinden canlı hesaplanır.' },
-  { id: 'ONS GÜMÜŞ', symbol: 'SI=F', name: 'Ons Gümüş (COMEX XAG/USD)', category: 'Değerli Metal', currency: 'USD', unit: '$/oz', price: 31.85, changePct: 1.42, dayHigh: 32.15, dayLow: 31.20, description: 'Hem değerli maden hem güneş paneli / yarı iletken sanayi metali.' },
-  { id: 'GRAM GÜMÜŞ', symbol: 'GAG/TRY', name: 'Gram Gümüş (TL)', category: 'Değerli Metal', currency: 'TRY', unit: '₺/gr', price: 35.02, changePct: 1.48, dayHigh: 35.40, dayLow: 34.45, description: 'Ons Gümüş ve USD/TRY paritesiyle hesaplanan yerel TL gümüş fiyatı.' },
-  { id: 'BRENT', symbol: 'BZ=F', name: 'Brent Ham Petrol (ICE)', category: 'Enerji', currency: 'USD', unit: '$/bbl', price: 74.30, changePct: -1.20, dayHigh: 75.85, dayLow: 73.90, description: 'Avrupa ve küresel enerji fiyatlamasının referans ham petrol sözleşmesi.' },
-  { id: 'WTI', symbol: 'CL=F', name: 'WTI Ham Petrol (NYMEX)', category: 'Enerji', currency: 'USD', unit: '$/bbl', price: 70.65, changePct: -1.05, dayHigh: 72.10, dayLow: 70.20, description: 'ABD West Texas Intermediate ham petrol vadeli kontratı.' },
-  { id: 'BAKIR', symbol: 'HG=F', name: 'Bakır (COMEX Copper)', category: 'Endüstriyel', currency: 'USD', unit: '$/lb', price: 4.38, changePct: 0.92, dayHigh: 4.44, dayLow: 4.31, description: 'Küresel sanayi üretimi, EV ve veri merkezi elektrik altyapısı barometresi.' },
+  { id: 'ONS ALTIN', symbol: 'GC=F', name: 'Ons Altın (COMEX XAU/USD)', category: 'Değerli Metal', currency: 'USD', unit: '$/oz', price: 3623.0, changePct: 0.55, dayHigh: 3642.0, dayLow: 3598.0, description: 'Küresel güvenli liman ve merkez bankası rezerv talebinin ana göstergesi.' },
+  { id: 'GRAM ALTIN', symbol: 'GAU/TRY', name: 'Gram Altın (TL)', category: 'Değerli Metal', currency: 'TRY', unit: '₺/gr', price: 6018.5, changePct: 0.60, dayHigh: 6048.0, dayLow: 5980.0, description: 'Ons Altın / 31.1035 × USD/TRY spot kuru üzerinden canlı hesaplanır.' },
+  { id: 'ONS GÜMÜŞ', symbol: 'SI=F', name: 'Ons Gümüş (COMEX XAG/USD)', category: 'Değerli Metal', currency: 'USD', unit: '$/oz', price: 42.90, changePct: 3.24, dayHigh: 43.25, dayLow: 41.55, description: 'Hem değerli maden hem güneş paneli / yarı iletken sanayi metali.' },
+  { id: 'GRAM GÜMÜŞ', symbol: 'GAG/TRY', name: 'Gram Gümüş (TL)', category: 'Değerli Metal', currency: 'TRY', unit: '₺/gr', price: 71.27, changePct: 3.29, dayHigh: 71.90, dayLow: 69.10, description: 'Ons Gümüş ve USD/TRY paritesiyle hesaplanan yerel TL gümüş fiyatı.' },
+  { id: 'BRENT', symbol: 'BZ=F', name: 'Brent Ham Petrol (ICE)', category: 'Enerji', currency: 'USD', unit: '$/bbl', price: 88.83, changePct: -1.46, dayHigh: 90.40, dayLow: 88.10, description: 'Avrupa ve küresel enerji fiyatlamasının referans ham petrol sözleşmesi.' },
+  { id: 'WTI', symbol: 'CL=F', name: 'WTI Ham Petrol (NYMEX)', category: 'Enerji', currency: 'USD', unit: '$/bbl', price: 80.88, changePct: 1.24, dayHigh: 81.65, dayLow: 79.40, description: 'ABD West Texas Intermediate ham petrol vadeli kontratı.' },
+  { id: 'BAKIR', symbol: 'HG=F', name: 'Bakır (COMEX Copper)', category: 'Endüstriyel', currency: 'USD', unit: '$/lb', price: 5.4965, changePct: 1.88, dayHigh: 5.54, dayLow: 5.38, description: 'Küresel sanayi üretimi, EV ve veri merkezi elektrik altyapısı barometresi.' },
 ];
 
 export const INITIAL_PORTFOLIO_TXS: PortfolioTx[] = [
-  { id: 'tx-1', date: '29.12.2026 10:05', type: 'ALIM', code: 'THYAO', market: 'BIST', amountTL: 16390, price: 312.25, agent: 'Cengiz → Volkan', reason: 'RSI 42 dönüşü & güçlü kargo marjı. 24s kuralı aktif.' },
-  { id: 'tx-2', date: '28.12.2026 16:40', type: 'ALIM', code: 'NVDA', market: 'NASDAQ', amountTL: 19980, price: 138.45, agent: 'Asuman → Volkan', reason: 'Blackwell AI talep ivmesi & EMA50 üzeri trend.' },
-  { id: 'tx-3', date: '28.12.2026 11:15', type: 'ALIM', code: 'ONS ALTIN', market: 'EMTIA', amountTL: 12290, price: 2695.5, agent: 'Demir → Volkan', reason: 'Jeopolitik sigorta (%18 emtia tavanı içinde %12 ağırlık).' },
+  { id: 'tx-1', date: '29.12.2026 10:05', type: 'ALIM', code: 'THYAO', market: 'BIST', amountTL: 16390, price: 335.75, agent: 'Cengiz → Volkan', reason: 'RSI 42 dönüşü & güçlü kargo marjı. 24s kuralı aktif.' },
+  { id: 'tx-2', date: '28.12.2026 16:40', type: 'ALIM', code: 'NVDA', market: 'NASDAQ', amountTL: 19980, price: 141.85, agent: 'Asuman → Volkan', reason: 'Blackwell AI talep ivmesi & EMA50 üzeri trend.' },
+  { id: 'tx-3', date: '28.12.2026 11:15', type: 'ALIM', code: 'ONS ALTIN', market: 'EMTIA', amountTL: 12290, price: 3623.0, agent: 'Demir → Volkan', reason: 'Jeopolitik sigorta (%18 emtia tavanı içinde %12 ağırlık).' },
   { id: 'tx-4', date: '28.12.2026 09:45', type: 'KALKAN', code: 'GTL', market: 'FON', amountTL: 22450, price: 0.1398, agent: 'Doğan → Volkan', reason: 'Sıfır-Nakit Kalkanı: Atıl nakit günlük bileşik faizde nemalandırıldı.' },
 ];
 
@@ -516,6 +516,7 @@ export const INDICATORS_GUIDE = [
 ];
 
 export const VERSION_HISTORY = [
+  { version: 'v3.1.0', date: '29 Aralık 2026', title: 'Canlı Piyasa Fiyatları, Portföy Sıfırlama, Yeni Pixel Ofis Zeminleri & Akıllı Bildirim', items: ['Uygulama açıkken (ön planda) Android/OS push bildirimleri bastırıldı; yalnızca uygulama içi şık toast gösterilir, sistem push bildirimi sadece uygulama arka plandayken tetiklenir.', 'Tüm BIST, NASDAQ ve Emtia fiyatları (Gram Altın/Gümüş dahil) ve mum grafikleri gerçek Yahoo Finance canlı akışına bağlandı; günlük % değişim hesabı düzeltildi.', 'Model Portföy ve Ayarlar bölümüne onaylı "Portföyü Sıfırla" özelliği ve kalıcı portföy kaydı eklendi.', '2D Pixel-Art Ofis zemin tasarımı baştan sona yenilendi: oda bazlı özel parke/karo dokuları, yönetici halıları, mermer koridor, pirinç kapı eşikleri ve duvar gölgeleri.'] },
   { version: 'v3.0.0', date: '29 Aralık 2026', title: 'Tam KocFin Web Platformu + Pixel-Art AI Ofis + Bildirim Deep-Link', items: ['Orijinal KocFin resmi logoları, çift şerit BIST & NASDAQ Ticker ve tüm sayfalar (Hisse Detay + Lightweight Charts, TEFAS + SPK Fon Riski, Emtialar, GTL Model Portföy, İndikatörler Rehberi, Bildirimler Merkezi, Sürüm Geçmişi) geri getirildi.', 'Bildirime dokununca (Android durum çubuğu, web bildirimi, toast veya bildirim geçmişi) doğrudan ilgili Hisse, Fon, Emtia, Portföy veya Haber sayfası açılır.', 'Tek tıkla Ajanları İzle ile 2D Pixel-Art ofise tam ekran geçiş.'] },
   { version: 'v2.1.0', date: '29 Aralık 2026', title: 'Doğrudan NVIDIA NIM Bağlantısı & 6 Kategorili Bildirimler', items: ['Sunucu adresi zorunluluğu kaldırıldı; API anahtarı ile APK doğrudan NVIDIA NIM modeline bağlanır.', '6 ayrı kategoride açılıp kapatılabilen Android & Web bildirim sistemi eklendi.'] },
   { version: 'v2.0.0', date: '29 Aralık 2026', title: 'Android APK, Uygulama İçi GitHub Güncelleyici & Mobil Tam Ekran', items: ['Capacitor Android APK derlemesi, Ayarlar içi GitHub Releases güncelleyici (% indirme + otomatik kurulum) ve dikey/yatay ekran dönüş desteği eklendi.'] },

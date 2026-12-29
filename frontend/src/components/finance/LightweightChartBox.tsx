@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ColorType, createChart } from 'lightweight-charts';
-import { buildHistoricalCandles } from '../../data/kocfinCatalog';
+import { buildHistoricalCandles, type CandleBar } from '../../data/kocfinCatalog';
+import { fetchLiveCandles } from '../../services/liveMarketService';
 
 interface LightweightChartBoxProps {
   symbol: string;
@@ -26,13 +27,36 @@ export const LightweightChartBox: React.FC<LightweightChartBoxProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [rangeId, setRangeId] = useState<'1M' | '3M' | '6M' | '1Y'>('3M');
+  const [liveBars, setLiveBars] = useState<CandleBar[] | null>(null);
+  const [isLiveSource, setIsLiveSource] = useState(false);
+
+  // Fetch real Yahoo Finance OHLC candles when symbol/range changes
+  useEffect(() => {
+    let cancelled = false;
+    setIsLiveSource(false);
+    setLiveBars(null);
+
+    fetchLiveCandles(symbol, rangeId)
+      .then((bars) => {
+        if (cancelled) return;
+        if (bars && bars.length >= 5) {
+          setLiveBars(bars);
+          setIsLiveSource(true);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [symbol, rangeId]);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const days = RANGES.find(r => r.id === rangeId)?.days || 90;
-    const candles = buildHistoricalCandles(symbol, currentPrice, days);
+    const candles = liveBars && liveBars.length >= 5 ? liveBars : buildHistoricalCandles(symbol, currentPrice, days);
 
     const chart = createChart(el, {
       width: el.clientWidth || 600,
@@ -99,14 +123,23 @@ export const LightweightChartBox: React.FC<LightweightChartBoxProps> = ({
       ro.disconnect();
       chart.remove();
     };
-  }, [symbol, currentPrice, isDarkTheme, mode, rangeId, height]);
+  }, [symbol, currentPrice, isDarkTheme, mode, rangeId, height, liveBars]);
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-          TradingView Lightweight Charts • {mode === 'area' ? 'Alan Grafiği' : 'Mum + EMA20'}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+            TradingView Lightweight Charts • {mode === 'area' ? 'Alan Grafiği' : 'Mum + EMA20'}
+          </span>
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+            isLiveSource
+              ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+              : 'bg-slate-500/10 text-slate-400 border-slate-500/20'
+          }`}>
+            {isLiveSource ? '● Canlı Yahoo OHLC' : '○ Yerel Seri'}
+          </span>
+        </div>
         <div className="flex items-center gap-1">
           {RANGES.map(r => (
             <button

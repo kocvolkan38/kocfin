@@ -41,7 +41,6 @@ import {
   buildHistoricalCandles,
   COMMODITIES_CATALOG,
   computeTechnicalSummary,
-  INITIAL_PORTFOLIO_TXS,
   STOCK_CATALOG,
   type PortfolioTx,
 } from '../../data/kocfinCatalog';
@@ -71,7 +70,10 @@ type PortalRoute =
 
 interface FinancePortalProps {
   portfolio: PortfolioData | null;
+  transactions: PortfolioTx[];
   prices: Record<string, MarketPriceItem>;
+  isLivePrices: boolean;
+  lastPricesSync: string | null;
   agents: AgentInfo[];
   logs: ActivityLog[];
   newsFeed: FinbertNewsItem[];
@@ -84,6 +86,8 @@ interface FinancePortalProps {
   sfxEnabled: boolean;
   radioEnabled: boolean;
   onConsumePendingRoute: () => void;
+  onRefreshPrices: () => void;
+  onResetPortfolio: (initialCapital?: number) => Promise<void>;
   onWatchAgents: (focusAgentId?: AgentId) => void;
   onRunAnalysis: (agentId: string, symbol?: string, prompt?: string) => Promise<any>;
   onDispatchNews: (headline: string, market: string, impact: string) => void;
@@ -101,7 +105,10 @@ const WATCHLIST_KEY = 'kocfin_watchlist_v1';
 
 export const FinancePortal: React.FC<FinancePortalProps> = ({
   portfolio,
+  transactions,
   prices,
+  isLivePrices,
+  lastPricesSync,
   agents,
   logs,
   newsFeed,
@@ -114,6 +121,8 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
   sfxEnabled,
   radioEnabled,
   onConsumePendingRoute,
+  onRefreshPrices,
+  onResetPortfolio,
   onWatchAgents,
   onRunAnalysis,
   onDispatchNews,
@@ -134,7 +143,6 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [newsHeadline, setNewsHeadline] = useState('');
   const [newsMarket, setNewsMarket] = useState('bist');
-  const [transactions] = useState<PortfolioTx[]>(INITIAL_PORTFOLIO_TXS);
 
   const [watchlist, setWatchlist] = useState<string[]>(() => {
     try {
@@ -325,6 +333,9 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
       {/* Dual BIST & NASDAQ Market Ticker (KocFin v1.7.2 signature strip!) */}
       <MarketTicker
         prices={prices}
+        isLivePrices={isLivePrices}
+        lastPricesSync={lastPricesSync}
+        onRefreshPrices={onRefreshPrices}
         onOpenStock={openStock}
         onOpenCommodity={(id) => { setSelectedCommodityId(id); setRoute('commodities'); }}
       />
@@ -674,6 +685,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
               onOpenStock={openStock}
               onOpenFund={openFund}
               onTriggerAutonomousScan={onTriggerAutonomousScan}
+              onResetPortfolio={onResetPortfolio}
             />
           )}
 
@@ -763,6 +775,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
               onToggleRadio={onToggleRadio}
               onSaveApiKey={onSaveApiKey}
               onClearApiKey={onClearApiKey}
+              onResetPortfolio={onResetPortfolio}
             />
           )}
 

@@ -30,10 +30,13 @@ import {
   createInitialDemoLogs,
   createInitialDemoPortfolio,
   createInitialDemoPrices,
+  createResetPortfolio,
   DEMO_NEWS_POOL,
   generateDemoAnalysis,
   generateDemoDecision,
 } from './services/demoSimulator';
+import { fetchLiveMarketQuotes } from './services/liveMarketService';
+import { INITIAL_PORTFOLIO_TXS, type PortfolioTx } from './data/kocfinCatalog';
 import type {
   ActivityLog,
   AgentId,
@@ -54,13 +57,43 @@ import type {
 
 const LAYOUT_STORAGE_KEY = 'kocfin_office_layout_v1';
 const CHARS_STORAGE_KEY = 'kocfin_character_profiles_v1';
+const PORTFOLIO_STORAGE_KEY = 'kocfin_portfolio_v1';
+const TXS_STORAGE_KEY = 'kocfin_txs_v1';
 
 const ROTATION_CANDIDATES = [
-  { symbol: 'ASELS', name: 'Aselsan Elektronik', market: 'BIST', weight: 6.5, return: 1.8, amount: 6650, currency: 'TRY', entry_price: 62.4, current_price: 63.5, lock_status: 'Yeni Eklendi (24s Kuralı)' },
-  { symbol: 'MSFT', name: 'Microsoft Corporation', market: 'NASDAQ', weight: 7.0, return: 2.1, amount: 7180, currency: 'USD', entry_price: 418.5, current_price: 427.2, lock_status: 'Yeni Eklendi (24s Kuralı)' },
-  { symbol: 'KCHOL', name: 'Koç Holding', market: 'BIST', weight: 6.0, return: 1.2, amount: 6150, currency: 'TRY', entry_price: 184.8, current_price: 187.0, lock_status: 'Yeni Eklendi (24s Kuralı)' },
-  { symbol: 'TI3', name: 'İş Portföy Teknoloji Fonu', market: 'FON', weight: 5.5, return: 1.4, amount: 5620, currency: 'TRY', entry_price: 3.452, current_price: 3.5, lock_status: 'Yeni Eklendi' },
+  { symbol: 'ASELS', name: 'Aselsan Elektronik', market: 'BIST', weight: 6.5, return: 1.8, amount: 6650, currency: 'TRY', entry_price: 386.75, current_price: 386.75, lock_status: 'Yeni Eklendi (24s Kuralı)' },
+  { symbol: 'MSFT', name: 'Microsoft Corporation', market: 'NASDAQ', weight: 7.0, return: 1.2, amount: 7180, currency: 'USD', entry_price: 463.73, current_price: 463.73, lock_status: 'Yeni Eklendi (24s Kuralı)' },
+  { symbol: 'KCHOL', name: 'Koç Holding', market: 'BIST', weight: 6.0, return: 1.4, amount: 6150, currency: 'TRY', entry_price: 181.8, current_price: 181.8, lock_status: 'Yeni Eklendi (24s Kuralı)' },
+  { symbol: 'TI3', name: 'İş Portföy Teknoloji Fonu', market: 'FON', weight: 5.5, return: 1.4, amount: 5620, currency: 'TRY', entry_price: 3.452, current_price: 3.452, lock_status: 'Yeni Eklendi' },
 ];
+
+function loadSavedPortfolio(): PortfolioData {
+  try {
+    const raw = localStorage.getItem(PORTFOLIO_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as PortfolioData;
+      if (parsed && typeof parsed.total_value === 'number' && Array.isArray(parsed.top_holdings)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return createInitialDemoPortfolio();
+}
+
+function loadSavedTransactions(): PortfolioTx[] {
+  try {
+    const raw = localStorage.getItem(TXS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as PortfolioTx[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return INITIAL_PORTFOLIO_TXS;
+}
 
 export const App: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -84,9 +117,12 @@ export const App: React.FC = () => {
   const [selectedAgent, setSelectedAgent] = useState<AgentInfo | null>(null);
   const [agentsSnapshot, setAgentsSnapshot] = useState<AgentInfo[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
-  const [portfolio, setPortfolio] = useState<PortfolioData | null>(() => createInitialDemoPortfolio());
+  const [portfolio, setPortfolio] = useState<PortfolioData | null>(() => loadSavedPortfolio());
+  const [transactions, setTransactions] = useState<PortfolioTx[]>(() => loadSavedTransactions());
   const portfolioRef = useRef<PortfolioData | null>(portfolio);
-  const prevHoldingsRef = useRef<Set<string>>(new Set(['NVDA', 'THYAO', 'ONS ALTIN', 'PPZ']));
+  const prevHoldingsRef = useRef<Set<string>>(
+    new Set((portfolio?.top_holdings || []).map(h => h.symbol))
+  );
   const signalMapRef = useRef<Record<string, 'AL' | 'SAT' | 'TUT'>>({
     THYAO: 'TUT',
     ASELS: 'AL',
@@ -97,6 +133,9 @@ export const App: React.FC = () => {
     PPZ: 'AL',
   });
   const [prices, setPrices] = useState<Record<string, MarketPriceItem>>(() => createInitialDemoPrices());
+  const pricesRef = useRef<Record<string, MarketPriceItem>>(prices);
+  const [isLivePrices, setIsLivePrices] = useState(false);
+  const [lastPricesSync, setLastPricesSync] = useState<string | null>(null);
   const [newsFeed, setNewsFeed] = useState<FinbertNewsItem[]>([]);
   const [portfolioBeta, setPortfolioBeta] = useState<number>(1.08);
 
@@ -192,6 +231,75 @@ export const App: React.FC = () => {
     prevHoldingsRef.current = nextSet;
     portfolioRef.current = nextPortfolio;
     setPortfolio(nextPortfolio);
+    try {
+      localStorage.setItem(PORTFOLIO_STORAGE_KEY, JSON.stringify(nextPortfolio));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const syncLiveQuotesNow = useCallback(async (fromBackend = false) => {
+    try {
+      if (fromBackend && !isNativeAndroid()) {
+        const res = await fetch('/api/prices');
+        if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+          const data = (await res.json()) as Record<string, MarketPriceItem>;
+          if (data && Object.keys(data).length > 0) {
+            pricesRef.current = { ...pricesRef.current, ...data };
+            setPrices(pricesRef.current);
+            setIsLivePrices(true);
+            setLastPricesSync(new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+            return;
+          }
+        }
+      }
+
+      const { quotes, liveCount } = await fetchLiveMarketQuotes();
+      if (liveCount > 0) {
+        const prev = pricesRef.current;
+        for (const [sym, q] of Object.entries(quotes)) {
+          const oldChg = prev[sym]?.change_pct ?? 0;
+          if (Math.abs(q.change_pct) >= 3.0 && Math.abs(oldChg) < 3.0) {
+            const targetRoute: NotificationRoute =
+              q.market === 'EMTIA'
+                ? { tab: 'commodity', id: sym }
+                : q.market === 'FON'
+                ? { tab: 'fund', code: sym }
+                : { tab: 'stock', symbol: sym };
+            emitAppNotification(
+              'priceAlerts',
+              `📈 Canlı Fiyat Hareketi: ${sym}`,
+              `${q.name} ${q.change_pct >= 0 ? '+' : ''}%${q.change_pct.toFixed(2)} seviyesinde.`,
+              false,
+              targetRoute
+            );
+          }
+        }
+
+        const merged = { ...prev, ...quotes };
+        pricesRef.current = merged;
+        setPrices(merged);
+        setIsLivePrices(true);
+        setLastPricesSync(new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+
+        // Revalue current holdings with real live prices
+        const currPort = portfolioRef.current;
+        if (currPort && currPort.top_holdings.length > 0) {
+          const updatedHoldings = currPort.top_holdings.map(h => {
+            const liveQ = merged[h.symbol];
+            if (!liveQ) return h;
+            const entry = h.entry_price || liveQ.price;
+            const ret = entry > 0 ? Number((((liveQ.price - entry) / entry) * 100).toFixed(2)) : 0;
+            return { ...h, current_price: liveQ.price, return: ret };
+          });
+          const nextPort: PortfolioData = { ...currPort, top_holdings: updatedHoldings };
+          portfolioRef.current = nextPort;
+          setPortfolio(nextPort);
+        }
+      }
+    } catch {
+      // keep existing quotes
+    }
   }, []);
 
   // Track signal flips (e.g., AL -> SAT or TUT -> AL) -> emit notification!
@@ -370,6 +478,7 @@ export const App: React.FC = () => {
     let eventSource: EventSource | null = null;
     let demoClockInterval: number | null = null;
     let demoEventInterval: number | null = null;
+    let livePriceInterval: number | null = null;
     let cancelled = false;
 
     const startStandaloneEngine = () => {
@@ -377,16 +486,24 @@ export const App: React.FC = () => {
       setIsDemoMode(true);
       setIsConfigured(hasLocalNimKey());
       const initClock = buildIstanbulClock(simTimeRef.current.isSim, simTimeRef.current.hour, simTimeRef.current.min);
-      const initPortfolio = createInitialDemoPortfolio();
+      const initPortfolio = loadSavedPortfolio();
       const initPrices = createInitialDemoPrices();
       setClockSchedule(initClock);
+      prevHoldingsRef.current = new Set((initPortfolio.top_holdings || []).map(h => h.symbol));
       portfolioRef.current = initPortfolio;
       setPortfolio(initPortfolio);
+      pricesRef.current = initPrices;
       setPrices(initPrices);
       setLogs(createInitialDemoLogs());
       engineRef.current?.setClockSchedule(initClock);
       engineRef.current?.setPortfolioData(initPortfolio);
       syncAgentsFromEngine();
+
+      // Immediately fetch real live Yahoo Finance quotes + refresh every 45s (NO fake random price drift!)
+      syncLiveQuotesNow(false);
+      livePriceInterval = window.setInterval(() => {
+        syncLiveQuotesNow(false);
+      }, 45000);
 
       setNewsFeed(
         DEMO_NEWS_POOL.slice(0, 4).map(n =>
@@ -409,35 +526,6 @@ export const App: React.FC = () => {
           if (ag.shiftStatus !== 'OUT_OF_OFFICE' && ag.state !== 'OFFLINE') activeIds.push(ag.id);
         });
         if (activeIds.length === 0) return;
-
-        // Live market micro-ticks + sharp price move alert check
-        setPrices(prev => {
-          const next = { ...prev };
-          const keys = Object.keys(next);
-          const pick = keys[Math.floor(Math.random() * keys.length)];
-          if (pick && next[pick]) {
-            const deltaPct = (Math.random() - 0.48) * 0.35;
-            const newPrice = Number((next[pick].price * (1 + deltaPct / 100)).toFixed(next[pick].price < 10 ? 4 : 2));
-            const newChg = Number((next[pick].change_pct + deltaPct).toFixed(2));
-            if (Math.abs(newChg) >= 2.5 && Math.abs(next[pick].change_pct) < 2.5) {
-              const targetRoute: NotificationRoute =
-                next[pick].market === 'EMTIA'
-                  ? { tab: 'commodity', id: pick }
-                  : next[pick].market === 'FON'
-                  ? { tab: 'fund', code: pick }
-                  : { tab: 'stock', symbol: pick };
-              emitAppNotification(
-                'priceAlerts',
-                `📈 Fiyat Hareketi: ${pick}`,
-                `${next[pick].name} ${newChg >= 0 ? '+' : ''}%${newChg} seviyesine ulaştı.`,
-                false,
-                targetRoute
-              );
-            }
-            next[pick] = { ...next[pick], price: newPrice, change_pct: newChg };
-          }
-          return next;
-        });
 
         const roll = Math.random();
         const ts = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -491,17 +579,23 @@ export const App: React.FC = () => {
             { id: `d-an-${Date.now()}`, timestamp: ts, agent_id: chosen, agent_name: ag?.name || chosen, category: liveDirect ? 'NIM ANALİZ' : 'ANALİZ', message: result.analysis },
             ...prev.slice(0, 99),
           ]);
-        } else if (roll < 0.84 && portfolioRef.current) {
+        } else if (roll < 0.84 && portfolioRef.current && portfolioRef.current.top_holdings.length > 0) {
           const dec = generateDemoDecision(portfolioRef.current);
-          // Occasionally add or remove an instrument from portfolio so user gets live portfolio add/remove alerts!
           const nextPort: PortfolioData = {
             ...dec.portfolio,
             top_holdings: [...dec.portfolio.top_holdings],
           };
-          if (dec.badge.type === 'APPROVED' && Math.random() < 0.45) {
+          if (dec.badge.type === 'APPROVED' && Math.random() < 0.35) {
             if (nextPort.top_holdings.length < 5) {
               const cand = ROTATION_CANDIDATES.find(c => !nextPort.top_holdings.some(h => h.symbol === c.symbol));
-              if (cand) nextPort.top_holdings.push({ ...cand });
+              if (cand) {
+                const liveQ = pricesRef.current[cand.symbol];
+                nextPort.top_holdings.push({
+                  ...cand,
+                  entry_price: liveQ?.price ?? cand.entry_price,
+                  current_price: liveQ?.price ?? cand.current_price,
+                });
+              }
             } else {
               const removableIdx = nextPort.top_holdings.findIndex(h => ROTATION_CANDIDATES.some(c => c.symbol === h.symbol));
               if (removableIdx >= 0) nextPort.top_holdings.splice(removableIdx, 1);
@@ -554,7 +648,15 @@ export const App: React.FC = () => {
         setCurrentModel(statusData.model);
         setClockSchedule(statusData.clock);
         setIsSimulatedTime(statusData.is_simulated_clock);
-        if (statusData.prices) setPrices(statusData.prices);
+        if (statusData.prices) {
+          pricesRef.current = statusData.prices;
+          setPrices(statusData.prices);
+          setIsLivePrices(true);
+          setLastPricesSync(new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        }
+        livePriceInterval = window.setInterval(() => {
+          syncLiveQuotesNow(true);
+        }, 45000);
         if (statusData.clock) engineRef.current?.setClockSchedule(statusData.clock);
 
         const [portRes, logsRes, newsRes, betaRes, layoutRes, charsRes] = await Promise.allSettled([
@@ -721,8 +823,9 @@ export const App: React.FC = () => {
       eventSource?.close();
       if (demoClockInterval !== null) window.clearInterval(demoClockInterval);
       if (demoEventInterval !== null) window.clearInterval(demoEventInterval);
+      if (livePriceInterval !== null) window.clearInterval(livePriceInterval);
     };
-  }, [applyPortfolioWithNotifications, checkAndNotifySignalFlip, executeOfficeAction, syncAgentsFromEngine]);
+  }, [applyPortfolioWithNotifications, checkAndNotifySignalFlip, executeOfficeAction, syncAgentsFromEngine, syncLiveQuotesNow]);
 
   // --- Shared Handlers ---
 
@@ -757,6 +860,84 @@ export const App: React.FC = () => {
   const handleClearApiKey = () => {
     setLocalNimKey('');
     setIsConfigured(false);
+  };
+
+  const handleResetPortfolio = async (initialCapital = 100000) => {
+    const cap = Math.max(1000, Math.round(initialCapital));
+    let nextPort = createResetPortfolio(cap);
+
+    if (!isDemoMode && !isNativeAndroid()) {
+      try {
+        const res = await fetch('/api/portfolio/reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ initial_capital: cap }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.portfolio) nextPort = data.portfolio;
+        }
+      } catch {
+        // fallback to local reset
+      }
+    }
+
+    prevHoldingsRef.current = new Set();
+    portfolioRef.current = nextPort;
+    setPortfolio(nextPort);
+    setPortfolioBeta(0.02);
+    engineRef.current?.setPortfolioData(nextPort);
+
+    const nowStr = new Date().toLocaleString('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const resetTx: PortfolioTx[] = [
+      {
+        id: `tx-reset-${Date.now()}`,
+        date: nowStr,
+        type: 'KALKAN',
+        code: 'GTL',
+        market: 'FON',
+        amountTL: cap,
+        price: 0.1398,
+        agent: 'Volkan (Sıfırlama)',
+        reason: `Portföy sıfırlandı. ₺${cap.toLocaleString('tr-TR')} başlangıç sermayesi %100 GTL Sıfır-Nakit Kalkanına aktarıldı.`,
+      },
+    ];
+    setTransactions(resetTx);
+
+    try {
+      localStorage.setItem(PORTFOLIO_STORAGE_KEY, JSON.stringify(nextPort));
+      localStorage.setItem(TXS_STORAGE_KEY, JSON.stringify(resetTx));
+    } catch {
+      // ignore
+    }
+
+    const ts = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    setLogs(prev => [
+      {
+        id: `reset-${Date.now()}`,
+        timestamp: ts,
+        agent_id: 'volkan',
+        agent_name: 'Volkan',
+        category: 'PORTFÖY SIFIRLANDI',
+        message: `Portföy ₺${cap.toLocaleString('tr-TR')} başlangıç sermayesine (%100 GTL) sıfırlandı.`,
+      },
+      ...prev.slice(0, 99),
+    ]);
+
+    engineRef.current?.showSpeechBubble('volkan', `Portföy ₺${cap.toLocaleString('tr-TR')} olarak sıfırlandı!`, 'decision', 5000);
+    emitAppNotification(
+      'volkanDecisions',
+      '🔄 Portföy Sıfırlandı',
+      `Tüm pozisyonlar kapatıldı. Yeni başlangıç sermayesi: ₺${cap.toLocaleString('tr-TR')} (%100 GTL Nakit Kalkanı).`,
+      true,
+      { tab: 'portfolio' }
+    );
   };
 
   const handleToggleTimeSimulation = async (isSim: boolean, hour?: number, minute?: number) => {
@@ -972,7 +1153,10 @@ export const App: React.FC = () => {
       <div className={activeView === 'finance' ? 'block' : 'hidden'}>
         <FinancePortal
           portfolio={portfolio}
+          transactions={transactions}
           prices={prices}
+          isLivePrices={isLivePrices}
+          lastPricesSync={lastPricesSync}
           agents={agentsSnapshot}
           logs={logs}
           newsFeed={newsFeed}
@@ -985,6 +1169,8 @@ export const App: React.FC = () => {
           sfxEnabled={sfxEnabled}
           radioEnabled={radioEnabled}
           onConsumePendingRoute={() => setPendingRoute(null)}
+          onRefreshPrices={() => syncLiveQuotesNow(!isDemoMode && !isNativeAndroid())}
+          onResetPortfolio={handleResetPortfolio}
           onWatchAgents={handleWatchAgents}
           onRunAnalysis={handleRunAgentAnalysis}
           onDispatchNews={handleDispatchNews}

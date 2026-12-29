@@ -26,10 +26,12 @@ public class KocFinNotificationsPlugin extends Plugin {
     private static final int REQ_CODE_NOTIF = 4201;
 
     private String pendingRouteJson = null;
+    private volatile boolean isAppForeground = true;
 
     @Override
     public void load() {
         super.load();
+        isAppForeground = true;
         if (getActivity() != null && getActivity().getIntent() != null) {
             String route = getActivity().getIntent().getStringExtra(EXTRA_ROUTE);
             if (route != null && !route.isEmpty()) {
@@ -37,6 +39,18 @@ public class KocFinNotificationsPlugin extends Plugin {
                 getActivity().getIntent().removeExtra(EXTRA_ROUTE);
             }
         }
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        isAppForeground = true;
+    }
+
+    @Override
+    protected void handleOnPause() {
+        super.handleOnPause();
+        isAppForeground = false;
     }
 
     @Override
@@ -105,6 +119,16 @@ public class KocFinNotificationsPlugin extends Plugin {
 
     @PluginMethod
     public void notify(PluginCall call) {
+        // Suppress OS status-bar push notifications while the app is open in foreground;
+        // in-app toast already displays the notification inside KocFin!
+        if (isAppForeground) {
+            JSObject res = new JSObject();
+            res.put("sent", false);
+            res.put("suppressed", "foreground");
+            call.resolve(res);
+            return;
+        }
+
         Context ctx = getContext();
         ensureChannel(ctx);
 

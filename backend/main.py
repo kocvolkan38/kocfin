@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 
 from nemotron import NemotronService, DEFAULT_MODEL
 from finbert_service import finbert_service
-from market_service import analyze_instrument, fetch_rss_news, calculate_composite_score, yahoo_client
+from market_service import analyze_instrument, fetch_ohlc_candles, fetch_rss_news, calculate_composite_score, yahoo_client
 
 load_dotenv()
 
@@ -83,17 +83,30 @@ add_log("mujde", "Müjde", "HABER", "KAP ve Reuters veri terminalleri dinleniyor
 add_log("cengiz", "Cengiz", "BIST", "Borsa İstanbul teknik indikatörleri taranıyor.")
 add_log("asuman", "Asuman", "NASDAQ", "Wall Street teknoloji hisseleri takip ediliyor.")
 
-# Real Market Prices Engine (İşlem yapılan tüm fiyatlar bizzat gerçek piyasa fiyatıdır)
+# Real Market Prices Engine (Canlı Yahoo Finance verileriyle sürekli güncellenir)
 REAL_MARKET_PRICES = {
-    "THYAO": {"symbol": "THYAO", "name": "Türk Hava Yolları", "market": "BIST", "price": 312.25, "currency": "TRY", "change_pct": 2.15, "bid": 312.00, "ask": 312.25},
-    "ASELS": {"symbol": "ASELS", "name": "Aselsan Elektronik", "market": "BIST", "price": 62.40, "currency": "TRY", "change_pct": 1.45, "bid": 62.35, "ask": 62.40},
-    "KCHOL": {"symbol": "KCHOL", "name": "Koç Holding", "market": "BIST", "price": 184.80, "currency": "TRY", "change_pct": 0.85, "bid": 184.70, "ask": 184.80},
-    "BIMAS": {"symbol": "BIMAS", "name": "BİM Birleşik Mağazalar", "market": "BIST", "price": 482.50, "currency": "TRY", "change_pct": -0.30, "bid": 482.00, "ask": 482.50},
-    "NVDA": {"symbol": "NVDA", "name": "NVIDIA Corporation", "market": "NASDAQ", "price": 138.45, "currency": "USD", "change_pct": 3.80, "bid": 138.40, "ask": 138.45},
-    "AAPL": {"symbol": "AAPL", "name": "Apple Inc.", "market": "NASDAQ", "price": 232.10, "currency": "USD", "change_pct": 1.10, "bid": 232.00, "ask": 232.10},
-    "MSFT": {"symbol": "MSFT", "name": "Microsoft Corporation", "market": "NASDAQ", "price": 418.50, "currency": "USD", "change_pct": 0.95, "bid": 418.40, "ask": 418.50},
-    "ONS ALTIN": {"symbol": "ONS ALTIN", "name": "Altın Spot (XAU/USD)", "market": "EMTIA", "price": 2695.50, "currency": "USD", "change_pct": 0.75, "bid": 2695.20, "ask": 2695.50},
-    "BRENT": {"symbol": "BRENT", "name": "Brent Ham Petrol", "market": "EMTIA", "price": 74.30, "currency": "USD", "change_pct": -1.20, "bid": 74.25, "ask": 74.30},
+    "THYAO": {"symbol": "THYAO", "name": "Türk Hava Yolları", "market": "BIST", "price": 335.75, "currency": "TRY", "change_pct": 0.67, "bid": 335.50, "ask": 335.75},
+    "ASELS": {"symbol": "ASELS", "name": "Aselsan Elektronik", "market": "BIST", "price": 386.75, "currency": "TRY", "change_pct": 5.96, "bid": 386.50, "ask": 386.75},
+    "KCHOL": {"symbol": "KCHOL", "name": "Koç Holding", "market": "BIST", "price": 181.80, "currency": "TRY", "change_pct": 2.42, "bid": 181.60, "ask": 181.80},
+    "BIMAS": {"symbol": "BIMAS", "name": "BİM Birleşik Mağazalar", "market": "BIST", "price": 405.00, "currency": "TRY", "change_pct": 4.11, "bid": 404.50, "ask": 405.00},
+    "GARAN": {"symbol": "GARAN", "name": "Garanti BBVA", "market": "BIST", "price": 142.90, "currency": "TRY", "change_pct": 3.33, "bid": 142.80, "ask": 142.90},
+    "TUPRS": {"symbol": "TUPRS", "name": "Tüpraş Rafinerileri", "market": "BIST", "price": 356.00, "currency": "TRY", "change_pct": 1.42, "bid": 355.75, "ask": 356.00},
+    "EREGL": {"symbol": "EREGL", "name": "Ereğli Demir Çelik", "market": "BIST", "price": 31.64, "currency": "TRY", "change_pct": 2.39, "bid": 31.60, "ask": 31.64},
+    "NVDA": {"symbol": "NVDA", "name": "NVIDIA Corporation", "market": "NASDAQ", "price": 141.85, "currency": "USD", "change_pct": 0.01, "bid": 141.75, "ask": 141.85},
+    "AAPL": {"symbol": "AAPL", "name": "Apple Inc.", "market": "NASDAQ", "price": 343.76, "currency": "USD", "change_pct": -0.55, "bid": 343.60, "ask": 343.76},
+    "MSFT": {"symbol": "MSFT", "name": "Microsoft Corporation", "market": "NASDAQ", "price": 463.73, "currency": "USD", "change_pct": -0.62, "bid": 463.50, "ask": 463.73},
+    "GOOGL": {"symbol": "GOOGL", "name": "Alphabet Inc.", "market": "NASDAQ", "price": 290.16, "currency": "USD", "change_pct": -0.94, "bid": 290.00, "ask": 290.16},
+    "TSLA": {"symbol": "TSLA", "name": "Tesla, Inc.", "market": "NASDAQ", "price": 385.83, "currency": "USD", "change_pct": -1.95, "bid": 385.60, "ask": 385.83},
+    "AMD": {"symbol": "AMD", "name": "Advanced Micro Devices", "market": "NASDAQ", "price": 484.13, "currency": "USD", "change_pct": 0.63, "bid": 484.00, "ask": 484.13},
+    "ONS ALTIN": {"symbol": "ONS ALTIN", "name": "Altın Spot (XAU/USD)", "market": "EMTIA", "price": 3623.00, "currency": "USD", "change_pct": 0.55, "bid": 3622.50, "ask": 3623.00},
+    "GRAM ALTIN": {"symbol": "GRAM ALTIN", "name": "Gram Altın (TL)", "market": "EMTIA", "price": 6018.50, "currency": "TRY", "change_pct": 0.60, "bid": 6012.00, "ask": 6018.50},
+    "ONS GÜMÜŞ": {"symbol": "ONS GÜMÜŞ", "name": "Ons Gümüş (XAG/USD)", "market": "EMTIA", "price": 42.90, "currency": "USD", "change_pct": 3.24, "bid": 42.85, "ask": 42.90},
+    "GRAM GÜMÜŞ": {"symbol": "GRAM GÜMÜŞ", "name": "Gram Gümüş (TL)", "market": "EMTIA", "price": 71.27, "currency": "TRY", "change_pct": 3.29, "bid": 71.10, "ask": 71.27},
+    "BRENT": {"symbol": "BRENT", "name": "Brent Ham Petrol", "market": "EMTIA", "price": 88.83, "currency": "USD", "change_pct": -1.46, "bid": 88.75, "ask": 88.83},
+    "WTI": {"symbol": "WTI", "name": "WTI Ham Petrol", "market": "EMTIA", "price": 80.88, "currency": "USD", "change_pct": 1.24, "bid": 80.80, "ask": 80.88},
+    "BAKIR": {"symbol": "BAKIR", "name": "Bakır (COMEX)", "market": "EMTIA", "price": 5.4965, "currency": "USD", "change_pct": 1.88, "bid": 5.4900, "ask": 5.4965},
+    "USDTRY": {"symbol": "USDTRY", "name": "Dolar / Türk Lirası", "market": "FX", "price": 51.6742, "currency": "TRY", "change_pct": 0.05, "bid": 51.6225, "ask": 51.6742},
+    "GTL": {"symbol": "GTL", "name": "Garanti Portföy Para Piyasası Fonu", "market": "FON", "price": 0.1398, "currency": "TRY", "change_pct": 0.12, "bid": 0.1398, "ask": 0.1398},
     "PPZ": {"symbol": "PPZ", "name": "Azimut Portföy Para Piyasası Fonu", "market": "FON", "price": 4.8215, "currency": "TRY", "change_pct": 0.12, "bid": 4.8215, "ask": 4.8215},
     "TI3": {"symbol": "TI3", "name": "İş Portföy Teknoloji Karma Fonu", "market": "FON", "price": 3.4520, "currency": "TRY", "change_pct": 1.40, "bid": 3.4520, "ask": 3.4520}
 }
@@ -170,10 +183,10 @@ _TODAY = datetime.now(ISTANBUL_TZ).strftime("%d.%m.%Y")
 
 # Asset beta values for portfolio beta calculation
 ASSET_BETAS = {
-    "THYAO": 1.05, "ASELS": 0.88, "KCHOL": 0.92, "BIMAS": 0.72,
-    "NVDA": 1.62, "AAPL": 1.18, "MSFT": 1.10,
-    "ONS ALTIN": 0.12, "BRENT": 0.45,
-    "PPZ": 0.02, "TI3": 0.35
+    "THYAO": 1.05, "ASELS": 0.88, "KCHOL": 0.92, "BIMAS": 0.72, "GARAN": 1.15, "TUPRS": 0.95, "EREGL": 0.85,
+    "NVDA": 1.62, "AAPL": 1.18, "MSFT": 1.10, "GOOGL": 1.12, "TSLA": 1.85, "AMD": 1.55,
+    "ONS ALTIN": 0.12, "GRAM ALTIN": 0.14, "ONS GÜMÜŞ": 0.25, "GRAM GÜMÜŞ": 0.26, "BRENT": 0.45, "WTI": 0.48, "BAKIR": 0.60,
+    "GTL": 0.02, "PPZ": 0.02, "TI3": 0.35
 }
 
 def recalculate_portfolio_beta() -> float:
@@ -186,7 +199,7 @@ def recalculate_portfolio_beta() -> float:
         weighted_beta += w * beta
         total_weight += w
     if total_weight <= 0:
-        return 1.0
+        return 0.02
     return round(weighted_beta / total_weight, 2)
 
 portfolio_state = {
@@ -209,14 +222,14 @@ portfolio_state = {
             "market": "NASDAQ",
             "weight": 21.0,
             "amount": 21500,
-            "shares": 3.72,
+            "shares": 2.933,
             "currency": "USD",
-            "entry_price": 138.45,
-            "current_price": 138.45,
+            "entry_price": 141.85,
+            "current_price": 141.85,
             "return": 0.0,
             "approval_date": _TODAY,
             "lock_status": "Serbest",
-            "volkan_approval_reason": "Volkan'ın Onay Kararı: Yeni nesil Blackwell GPU mimarisinin bulut devlerinden (Microsoft, Google, AWS) aldığı rekor siparişler ve yapay zeka altyapı pazarındaki %85+ pazar payı. ABD teknoloji rotasyonunda portföyün amiral gemisi olarak onaylandı. (Simülasyon başlangıç pozisyonu — NASDAQ bugün açık)"
+            "volkan_approval_reason": "Volkan'ın Onay Kararı: Yeni nesil Blackwell GPU mimarisinin bulut devlerinden aldığı rekor siparişler ve yapay zeka altyapı pazarındaki %85+ pazar payı. ABD teknoloji rotasyonunda portföyün amiral gemisi olarak onaylandı."
         },
         {
             "symbol": "THYAO",
@@ -224,14 +237,14 @@ portfolio_state = {
             "market": "BIST",
             "weight": 17.5,
             "amount": 17900,
-            "shares": 57.3,
+            "shares": 53.31,
             "currency": "TRY",
-            "entry_price": 312.25,
-            "current_price": 312.25,
+            "entry_price": 335.75,
+            "current_price": 335.75,
             "return": 0.0,
             "approval_date": _TODAY,
             "lock_status": "Serbest",
-            "volkan_approval_reason": "Volkan'ın Onay Kararı: Güçlü yolcu doluluk oranları, kargo gelirlerindeki çift haneli büyüme ve 4.2x iskontolu F/K çarpanı. BIST 100 genelinde yabancı sermaye girişinin ilk adresi. (Simülasyon başlangıç pozisyonu — piyasa açıldığında uygulanacak)"
+            "volkan_approval_reason": "Volkan'ın Onay Kararı: Güçlü yolcu doluluk oranları, kargo gelirlerindeki çift haneli büyüme ve iskontolu F/K çarpanı. BIST 100 genelinde yabancı sermaye girişinin ilk adresi."
         },
         {
             "symbol": "ONS ALTIN",
@@ -239,14 +252,14 @@ portfolio_state = {
             "market": "EMTIA",
             "weight": 12.0,
             "amount": 12300,
-            "shares": 0.134,
+            "shares": 0.0657,
             "currency": "USD",
-            "entry_price": 2695.50,
-            "current_price": 2695.50,
+            "entry_price": 3623.00,
+            "current_price": 3623.00,
             "return": 0.0,
             "approval_date": _TODAY,
             "lock_status": "Serbest",
-            "volkan_approval_reason": "Volkan'ın Onay Kararı: Küresel jeopolitik risklerin tırmanması, merkez bankalarının kesintisiz fiziksel altın talebi ve küresel faiz indirim döngüsünde reel getirilerin düşmesi. (Simülasyon başlangıç pozisyonu)"
+            "volkan_approval_reason": "Volkan'ın Onay Kararı: Küresel jeopolitik riskler ve merkez bankalarının kesintisiz fiziksel altın talebi karşısında güvenli liman sigortası."
         },
         {
             "symbol": "AAPL",
@@ -254,14 +267,14 @@ portfolio_state = {
             "market": "NASDAQ",
             "weight": 10.0,
             "amount": 10250,
-            "shares": 1.28,
+            "shares": 0.577,
             "currency": "USD",
-            "entry_price": 232.10,
-            "current_price": 232.10,
+            "entry_price": 343.76,
+            "current_price": 343.76,
             "return": 0.0,
             "approval_date": _TODAY,
             "lock_status": "Serbest",
-            "volkan_approval_reason": "Volkan'ın Onay Kararı: Apple Intelligence ile başlayacak yeni iPhone süper-döngüsü ve devasa nakit akışı ile hisse geri alım programı. Portföyde düşük beta ve istikrarlı küresel büyüme çıpası. (Simülasyon başlangıç pozisyonu)"
+            "volkan_approval_reason": "Volkan'ın Onay Kararı: Apple Intelligence ekosistemi, güçlü servis gelirleri ve istikrarlı küresel büyüme çıpası."
         },
         {
             "symbol": "ASELS",
@@ -269,14 +282,14 @@ portfolio_state = {
             "market": "BIST",
             "weight": 9.5,
             "amount": 9700,
-            "shares": 155.4,
+            "shares": 25.08,
             "currency": "TRY",
-            "entry_price": 62.40,
-            "current_price": 62.40,
+            "entry_price": 386.75,
+            "current_price": 386.75,
             "return": 0.0,
             "approval_date": _TODAY,
             "lock_status": "Serbest",
-            "volkan_approval_reason": "Volkan'ın Onay Kararı: 12 milyar doları aşan rekor sipariş bakiye defteri (backlog), savunma sanayiinde yerlilik oranı ve döviz bazlı ihracat gelirleri. (Simülasyon başlangıç pozisyonu)"
+            "volkan_approval_reason": "Volkan'ın Onay Kararı: Rekor sipariş bakiye defteri (backlog), savunma sanayiinde yüksek yerlilik oranı ve döviz bazlı ihracat gelirleri."
         },
         {
             "symbol": "PPZ",
@@ -291,7 +304,7 @@ portfolio_state = {
             "return": 0.0,
             "approval_date": _TODAY,
             "lock_status": "Serbest (Likit Fon)",
-            "volkan_approval_reason": "Volkan'ın Onay Kararı: TCMB yüksek politika faizinin gecelik bileşik getirisiyle (%48+) nakit rezervini risksiz nemalandırma. T+0 likidite sağlamak amacıyla onaylandı. (Simülasyon başlangıç pozisyonu)"
+            "volkan_approval_reason": "Volkan'ın Onay Kararı: TCMB yüksek politika faizinin gecelik bileşik getirisiyle nakit rezervini risksiz nemalandırma ve T+0 likidite."
         }
     ],
     "pending_orders": [],
@@ -490,6 +503,17 @@ def get_status():
 def get_prices():
     return REAL_MARKET_PRICES
 
+@app.get("/api/candles/{symbol}")
+def get_candles(symbol: str, range: str = "3mo"):
+    """Returns real daily OHLC candles from Yahoo Finance for Lightweight Charts."""
+    candles = fetch_ohlc_candles(symbol, range_str=range)
+    return {
+        "symbol": symbol.upper(),
+        "range": range,
+        "source": "yahoo" if candles else "none",
+        "candles": candles,
+    }
+
 @app.get("/api/indicators/{symbol}")
 def get_indicators(symbol: str):
     """Returns technical indicators, support/resistance, and composite score for a symbol."""
@@ -570,9 +594,39 @@ def update_clock(payload: ClockPayload):
     )
     return {"success": True, "clock": info}
 
+class PortfolioResetPayload(BaseModel):
+    initial_capital: Optional[float] = 100000.0
+
 @app.get("/api/portfolio")
 def get_portfolio():
     return portfolio_state
+
+@app.post("/api/portfolio/reset")
+async def reset_portfolio(payload: Optional[PortfolioResetPayload] = None):
+    cap = float(payload.initial_capital) if (payload and payload.initial_capital and payload.initial_capital >= 1000) else 100000.0
+    portfolio_state["initial_capital"] = cap
+    portfolio_state["total_value"] = cap
+    portfolio_state["cash"] = cap
+    portfolio_state["daily_pnl"] = 0.0
+    portfolio_state["cash_ratio"] = 100.0
+    portfolio_state["chart_history"] = [cap]
+    portfolio_state["top_holdings"] = []
+    portfolio_state["pending_orders"] = []
+    portfolio_state["cooldowns"] = {}
+    portfolio_state["portfolio_beta"] = 0.02
+    portfolio_state["allocation"] = [
+        {"name": "BIST Hisseleri", "code": "BIST", "ratio": 0.0, "target": 30.0, "agent": "Cengiz", "pnl": 0.0},
+        {"name": "NASDAQ / ABD Teknoloji", "code": "NASDAQ", "ratio": 0.0, "target": 30.0, "agent": "Asuman", "pnl": 0.0},
+        {"name": "Emtia & Değerli Maden", "code": "EMTIA", "ratio": 0.0, "target": 15.0, "agent": "Demir", "pnl": 0.0},
+        {"name": "TEFAS / Para Piyasası Fonları", "code": "FON", "ratio": 0.0, "target": 10.0, "agent": "Doğan", "pnl": 0.0},
+    ]
+    add_log("volkan", "Volkan", "PORTFÖY SIFIRLANDI", f"Portföy ₺{cap:,.0f} GTL nakit rezervine sıfırlandı. Tüm pozisyonlar kapatıldı.")
+    await event_queue.put({
+        "type": "PORTFOLIO_UPDATE",
+        "portfolio": portfolio_state,
+        "timestamp": get_current_istanbul_time().strftime("%H:%M:%S")
+    })
+    return {"success": True, "portfolio": portfolio_state}
 
 @app.get("/api/logs")
 def get_logs():
@@ -790,17 +844,17 @@ async def simulation_loop():
                         remaining_orders.append(order)
                 portfolio_state["pending_orders"] = remaining_orders
 
-                # Micro-tick on chart history
-                last_val = portfolio_state["chart_history"][-1]
-                pct = (random.random() - 0.48) * 0.003
-                new_val = round(last_val * (1 + pct))
-                portfolio_state["total_value"] = new_val
-                portfolio_state["chart_history"].append(new_val)
-                if len(portfolio_state["chart_history"]) > 30:
-                    portfolio_state["chart_history"].pop(0)
-
-                init_cap = portfolio_state.get("initial_capital", 100000)
-                portfolio_state["daily_pnl"] = round(((new_val - init_cap) / init_cap) * 100, 2)
+                # Micro-tick on chart history only when holdings exist (keep flat at initial_capital after reset)
+                if portfolio_state.get("top_holdings"):
+                    last_val = portfolio_state["chart_history"][-1]
+                    pct = (random.random() - 0.48) * 0.002
+                    new_val = round(last_val * (1 + pct), 2)
+                    portfolio_state["total_value"] = new_val
+                    portfolio_state["chart_history"].append(new_val)
+                    if len(portfolio_state["chart_history"]) > 30:
+                        portfolio_state["chart_history"].pop(0)
+                    init_cap = portfolio_state.get("initial_capital", 100000)
+                    portfolio_state["daily_pnl"] = round(((new_val - init_cap) / init_cap) * 100, 2)
 
                 scenarios = ["check_cooldown", "macro_rotation", "pending_order_flow", "general_rebalance"]
                 sc = random.choice(scenarios)
@@ -913,21 +967,30 @@ async def market_sync_loop():
                     for n in real_news[:3]
                 ]
 
-            # 2. Fetch real market prices & indicators
+            # 2. Fetch real market prices & indicators for ALL catalog instruments
             instruments = [
                 ("THYAO.IS", "BIST", "THYAO"),
                 ("ASELS.IS", "BIST", "ASELS"),
                 ("KCHOL.IS", "BIST", "KCHOL"),
                 ("BIMAS.IS", "BIST", "BIMAS"),
+                ("GARAN.IS", "BIST", "GARAN"),
+                ("TUPRS.IS", "BIST", "TUPRS"),
+                ("EREGL.IS", "BIST", "EREGL"),
                 ("NVDA", "NASDAQ", "NVDA"),
                 ("AAPL", "NASDAQ", "AAPL"),
                 ("MSFT", "NASDAQ", "MSFT"),
+                ("GOOGL", "NASDAQ", "GOOGL"),
+                ("TSLA", "NASDAQ", "TSLA"),
+                ("AMD", "NASDAQ", "AMD"),
                 ("GC=F", "EMTIA", "ONS ALTIN"),
+                ("SI=F", "EMTIA", "ONS GÜMÜŞ"),
                 ("BZ=F", "EMTIA", "BRENT"),
-                ("USDTRY=X", "FX", "USDTRY")
+                ("CL=F", "EMTIA", "WTI"),
+                ("HG=F", "EMTIA", "BAKIR"),
+                ("USDTRY=X", "FX", "USDTRY"),
             ]
 
-            usd_try = REAL_MARKET_PRICES.get("USDTRY", {}).get("price", 34.20)
+            usd_try = REAL_MARKET_PRICES.get("USDTRY", {}).get("price", 51.6742)
 
             for yahoo_sym, market, local_sym in instruments:
                 try:
@@ -941,7 +1004,7 @@ async def market_sync_loop():
                         else:
                             REAL_MARKET_PRICES[local_sym] = {
                                 "symbol": local_sym,
-                                "name": res["name"],
+                                "name": REAL_MARKET_PRICES.get(local_sym, {}).get("name") or res["name"],
                                 "market": market,
                                 "price": p,
                                 "currency": res["currency"],
@@ -974,25 +1037,42 @@ async def market_sync_loop():
                                 agent_thoughts["demir"]["current_focus"] = f"Ons Altın ${p} (Jeopolitik prim ve güvenli liman)"
                                 agent_thoughts["demir"]["recent_activities"] = [
                                     f"Ons Altın ${p} piyasa kotasyonu güncellendi.",
-                                    f"Brent Petrol ${REAL_MARKET_PRICES.get('BRENT', {}).get('price', 74.30)} seviyesi takip ediliyor."
+                                    f"Brent Petrol ${REAL_MARKET_PRICES.get('BRENT', {}).get('price', 88.83)} seviyesi takip ediliyor."
                                 ]
 
                 except Exception:
                     continue
 
-            # Update Gram Altın
-            gold_usd = REAL_MARKET_PRICES.get("ONS ALTIN", {}).get("price", 2695.50)
+            # Update Gram Altın & Gram Gümüş using live USDTRY
+            fx_chg = REAL_MARKET_PRICES.get("USDTRY", {}).get("change_pct", 0.0)
+            gold_usd = REAL_MARKET_PRICES.get("ONS ALTIN", {}).get("price", 3623.00)
             if gold_usd and usd_try:
                 gram_altin = round((gold_usd / 31.1034768) * usd_try, 2)
+                gold_chg = REAL_MARKET_PRICES.get("ONS ALTIN", {}).get("change_pct", 0.0)
                 REAL_MARKET_PRICES["GRAM ALTIN"] = {
                     "symbol": "GRAM ALTIN",
                     "name": "Gram Altın (TL)",
                     "market": "EMTIA",
                     "price": gram_altin,
                     "currency": "TRY",
-                    "change_pct": REAL_MARKET_PRICES.get("ONS ALTIN", {}).get("change_pct", 0.0),
+                    "change_pct": round(gold_chg + fx_chg, 2),
                     "bid": round(gram_altin * 0.998, 2),
                     "ask": gram_altin
+                }
+
+            silver_usd = REAL_MARKET_PRICES.get("ONS GÜMÜŞ", {}).get("price", 42.90)
+            if silver_usd and usd_try:
+                gram_gumus = round((silver_usd / 31.1034768) * usd_try, 2)
+                silver_chg = REAL_MARKET_PRICES.get("ONS GÜMÜŞ", {}).get("change_pct", 0.0)
+                REAL_MARKET_PRICES["GRAM GÜMÜŞ"] = {
+                    "symbol": "GRAM GÜMÜŞ",
+                    "name": "Gram Gümüş (TL)",
+                    "market": "EMTIA",
+                    "price": gram_gumus,
+                    "currency": "TRY",
+                    "change_pct": round(silver_chg + fx_chg, 2),
+                    "bid": round(gram_gumus * 0.997, 2),
+                    "ask": gram_gumus
                 }
 
             # Update Portfolio Holdings Valuation based on live prices
@@ -1011,9 +1091,10 @@ async def market_sync_loop():
                 else:
                     holdings_total += h.get("amount", 0)
 
-            # Update total portfolio value and beta
-            new_tot = round(portfolio_state.get("cash", 22450) + holdings_total, 2)
+            cash_val = float(portfolio_state.get("cash", 22450))
+            new_tot = round(cash_val + holdings_total, 2)
             portfolio_state["total_value"] = new_tot
+            portfolio_state["cash_ratio"] = round((cash_val / new_tot) * 100, 1) if new_tot > 0 else 100.0
             init_cap = portfolio_state.get("initial_capital", 100000)
             portfolio_state["daily_pnl"] = round(((new_tot - init_cap) / init_cap) * 100, 2)
             portfolio_state["portfolio_beta"] = recalculate_portfolio_beta()

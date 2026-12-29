@@ -10,6 +10,7 @@ import {
   Moon,
   Radio,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldCheck,
   Smartphone,
@@ -55,6 +56,7 @@ interface SettingsPanelProps {
   onToggleRadio: () => void;
   onSaveApiKey: (apiKey: string, model: string) => Promise<boolean>;
   onClearApiKey: () => void;
+  onResetPortfolio: (initialCapital?: number) => Promise<void>;
 }
 
 const NOTIF_ITEMS: Array<{ key: NotificationCategory; title: string; desc: string }> = [
@@ -77,6 +79,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onToggleRadio,
   onSaveApiKey,
   onClearApiKey,
+  onResetPortfolio,
 }) => {
   // Direct NVIDIA NIM API state (NO server URL needed!)
   const [apiKey, setApiKey] = useState(() => getLocalNimKey());
@@ -95,6 +98,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState<DownloadProgressEvent | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
+
+  // Portfolio reset state
+  const [confirmPortfolioReset, setConfirmPortfolioReset] = useState(false);
+  const [resetCapital, setResetCapital] = useState('100000');
+  const [resettingPortfolio, setResettingPortfolio] = useState(false);
 
   const handleConnectNim = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -327,7 +335,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
             <div>
               <h3 className="font-bold text-sm text-slate-900 dark:text-white">Bildirim Ayarları</h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Hangi piyasa ve portföy olaylarında bildirim almak istediğinizi tek tek seçin.
+                Uygulama açıkken yalnızca uygulama içi toast gösterilir; Android/sistem push bildirimi sadece uygulama arka plandayken gelir.
               </p>
             </div>
           </div>
@@ -511,7 +519,72 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         )}
       </div>
 
-      {/* 4. Appearance & Audio */}
+      {/* 4. Portfolio Reset Management */}
+      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500">
+              <RotateCcw size={20} />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Portföy Sıfırlama</h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Tüm aktif pozisyonları kapatıp portföyü sıfırdan (₺100.000 veya istediğiniz sermayeyle %100 GTL) başlatın.
+              </p>
+            </div>
+          </div>
+          {!confirmPortfolioReset && (
+            <button
+              onClick={() => setConfirmPortfolioReset(true)}
+              className="px-4 py-2 rounded-xl bg-rose-600/15 hover:bg-rose-600/25 border border-rose-500/40 text-rose-600 dark:text-rose-300 text-xs font-bold flex items-center gap-1.5 transition"
+            >
+              <RotateCcw size={14} /> Portföyü Sıfırla
+            </button>
+          )}
+        </div>
+
+        {confirmPortfolioReset && (
+          <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">Başlangıç Sermayesi (₺):</span>
+              <input
+                type="number"
+                min={1000}
+                step={10000}
+                value={resetCapital}
+                onChange={(e) => setResetCapital(e.target.value)}
+                className="w-28 bg-white dark:bg-slate-950 border border-rose-500/40 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={async () => {
+                  const num = Number(resetCapital.replace(/[^0-9]/g, '')) || 100000;
+                  setResettingPortfolio(true);
+                  try {
+                    await onResetPortfolio(Math.max(1000, num));
+                    setConfirmPortfolioReset(false);
+                  } finally {
+                    setResettingPortfolio(false);
+                  }
+                }}
+                disabled={resettingPortfolio}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition disabled:opacity-60"
+              >
+                {resettingPortfolio ? 'Sıfırlanıyor...' : 'Onayla ve Sıfırla'}
+              </button>
+              <button
+                onClick={() => setConfirmPortfolioReset(false)}
+                className="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition"
+              >
+                Vazgeç
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 5. Appearance & Audio */}
       <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
         <h3 className="font-bold text-sm text-slate-900 dark:text-white">Görünüm & Ses</h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

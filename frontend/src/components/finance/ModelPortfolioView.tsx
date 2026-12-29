@@ -1,5 +1,5 @@
-import React from 'react';
-import { ArrowUpRight, Bot, Eye, Lock, RefreshCw, ShieldCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import { ArrowUpRight, Bot, Eye, Lock, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
 import type { AgentId, PortfolioData } from '../../types';
 import type { PortfolioTx } from '../../data/kocfinCatalog';
 
@@ -10,6 +10,7 @@ interface ModelPortfolioViewProps {
   onOpenStock: (symbol: string) => void;
   onOpenFund: (code: string) => void;
   onTriggerAutonomousScan: () => void;
+  onResetPortfolio: (initialCapital?: number) => Promise<void>;
 }
 
 export const ModelPortfolioView: React.FC<ModelPortfolioViewProps> = ({
@@ -19,51 +20,112 @@ export const ModelPortfolioView: React.FC<ModelPortfolioViewProps> = ({
   onOpenStock,
   onOpenFund,
   onTriggerAutonomousScan,
+  onResetPortfolio,
 }) => {
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetCapitalInput, setResetCapitalInput] = useState('100000');
+  const [resetting, setResetting] = useState(false);
+
   if (!portfolio) return null;
+
+  const handleConfirmReset = async () => {
+    const num = Number(resetCapitalInput.replace(/[^0-9]/g, '')) || 100000;
+    setResetting(true);
+    try {
+      await onResetPortfolio(Math.max(1000, num));
+      setConfirmReset(false);
+    } finally {
+      setResetting(false);
+    }
+  };
 
   return (
     <div className="max-w-6xl mx-auto space-y-5">
       {/* Top Hero */}
-      <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950 border border-slate-800 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-mono flex items-center gap-1.5">
-              <Bot size={13} /> KocFin Otonom Model Portföy (6 AI Ajan Yönetimi)
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 text-[10px] font-mono flex items-center gap-1">
-              <ShieldCheck size={12} /> GTL Sıfır-Nakit Kalkanı
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-mono flex items-center gap-1">
-              <Lock size={11} /> 24s Anti-Churn • Max %18 Emtia
-            </span>
+      <div className="p-5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-sky-950 border border-slate-800 text-white space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-mono flex items-center gap-1.5">
+                <Bot size={13} /> KocFin Otonom Model Portföy (6 AI Ajan Yönetimi)
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 text-[10px] font-mono flex items-center gap-1">
+                <ShieldCheck size={12} /> GTL Sıfır-Nakit Kalkanı
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-mono flex items-center gap-1">
+                <Lock size={11} /> 24s Anti-Churn • Max %18 Emtia
+              </span>
+            </div>
+
+            <div className="flex items-baseline gap-3 flex-wrap">
+              <span className="text-3xl font-extrabold font-mono">₺{portfolio.total_value.toLocaleString('tr-TR')}</span>
+              <span className={`font-mono text-sm font-bold flex items-center ${portfolio.daily_pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                <ArrowUpRight size={15} /> {portfolio.daily_pnl >= 0 ? '+' : ''}%{portfolio.daily_pnl}
+              </span>
+              <span className="text-xs font-mono text-slate-400">
+                Başlangıç: ₺{(portfolio.initial_capital || 100000).toLocaleString('tr-TR')} • Beta: β {(portfolio.portfolio_beta ?? 1.08).toFixed(2)}
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-baseline gap-3 flex-wrap">
-            <span className="text-3xl font-extrabold font-mono">₺{portfolio.total_value.toLocaleString('tr-TR')}</span>
-            <span className="text-emerald-400 font-mono text-sm font-bold flex items-center">
-              <ArrowUpRight size={15} /> {portfolio.daily_pnl >= 0 ? '+' : ''}%{portfolio.daily_pnl}
-            </span>
-            <span className="text-xs font-mono text-slate-400">
-              Başlangıç: ₺{(portfolio.initial_capital || 100000).toLocaleString('tr-TR')} • Beta: β {(portfolio.portfolio_beta ?? 1.08).toFixed(2)}
-            </span>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={onTriggerAutonomousScan}
+              className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1.5 transition"
+            >
+              <RefreshCw size={14} /> Otonom Tarama Başlat
+            </button>
+            <button
+              onClick={() => onWatchAgents('volkan')}
+              className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 transition"
+            >
+              <Eye size={15} /> Ajanları Ofiste İzle
+            </button>
+            <button
+              onClick={() => setConfirmReset(v => !v)}
+              className="px-3.5 py-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-bold text-xs flex items-center gap-1.5 transition"
+            >
+              <RotateCcw size={14} /> Portföyü Sıfırla
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={onTriggerAutonomousScan}
-            className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1.5 transition"
-          >
-            <RefreshCw size={14} /> Otonom Tarama Başlat
-          </button>
-          <button
-            onClick={() => onWatchAgents('volkan')}
-            className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 transition"
-          >
-            <Eye size={15} /> Ajanları Ofiste İzle
-          </button>
-        </div>
+        {confirmReset && (
+          <div className="p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 text-xs">
+              <div className="font-bold text-rose-200">Portföy Sıfırlama Onayı</div>
+              <p className="text-rose-200/80 text-[11px]">
+                Tüm açık pozisyonlar kapatılacak ve belirlediğiniz başlangıç sermayesi %100 GTL Nakit Kalkanına aktarılacak.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <div className="flex items-center gap-1 bg-slate-950/80 border border-rose-500/30 rounded-lg px-2.5 py-1.5">
+                <span className="text-xs font-mono text-slate-400">₺</span>
+                <input
+                  type="number"
+                  min={1000}
+                  step={10000}
+                  value={resetCapitalInput}
+                  onChange={(e) => setResetCapitalInput(e.target.value)}
+                  className="w-24 bg-transparent text-xs font-mono font-bold text-white focus:outline-none"
+                />
+              </div>
+              <button
+                onClick={handleConfirmReset}
+                disabled={resetting}
+                className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition disabled:opacity-60"
+              >
+                {resetting ? 'Sıfırlanıyor...' : 'Evet, Sıfırla'}
+              </button>
+              <button
+                onClick={() => setConfirmReset(false)}
+                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition"
+              >
+                Vazgeç
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Allocation Bars */}
@@ -79,7 +141,7 @@ export const ModelPortfolioView: React.FC<ModelPortfolioViewProps> = ({
             </div>
             <div className="flex justify-between text-[11px] text-slate-500">
               <span>Sorumlu: <strong className="text-sky-500">{al.agent}</strong></span>
-              <span className="font-mono text-emerald-500 font-bold">+{al.pnl}%</span>
+              <span className="font-mono text-emerald-500 font-bold">{al.pnl >= 0 ? '+' : ''}{al.pnl}%</span>
             </div>
           </div>
         ))}
@@ -93,44 +155,53 @@ export const ModelPortfolioView: React.FC<ModelPortfolioViewProps> = ({
             onClick={() => onOpenFund('GTL')}
             className="text-xs font-mono text-emerald-500 hover:underline"
           >
-            GTL Hazine Kalkanı Rezervi: ₺{(portfolio.cash || 22450).toLocaleString('tr-TR')} →
+            GTL Hazine Kalkanı Rezervi: ₺{(portfolio.cash || 0).toLocaleString('tr-TR')} →
           </button>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-slate-100 dark:bg-slate-950 text-slate-500 uppercase text-[10px]">
-              <tr>
-                <th className="text-left px-4 py-2.5">Enstrüman</th>
-                <th className="text-left px-4 py-2.5">Piyasa</th>
-                <th className="text-right px-4 py-2.5">Ağırlık</th>
-                <th className="text-right px-4 py-2.5">Tutar (TL)</th>
-                <th className="text-right px-4 py-2.5">Getiri</th>
-                <th className="text-left px-4 py-2.5">Kural / Onay</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-              {portfolio.top_holdings.map(h => (
-                <tr
-                  key={h.symbol}
-                  onClick={() => (h.market === 'FON' ? onOpenFund(h.symbol) : onOpenStock(h.symbol))}
-                  className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer transition"
-                >
-                  <td className="px-4 py-3">
-                    <div className="font-bold text-sky-600 dark:text-sky-400">{h.symbol}</div>
-                    <div className="text-[11px] text-slate-500">{h.name}</div>
-                  </td>
-                  <td className="px-4 py-3 font-mono font-semibold">{h.market}</td>
-                  <td className="px-4 py-3 text-right font-mono font-bold">%{h.weight}</td>
-                  <td className="px-4 py-3 text-right font-mono">₺{(h.amount || 0).toLocaleString('tr-TR')}</td>
-                  <td className={`px-4 py-3 text-right font-mono font-bold ${h.return >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                    {h.return >= 0 ? '+' : ''}%{h.return}
-                  </td>
-                  <td className="px-4 py-3 text-[11px] text-slate-500 dark:text-slate-400">{h.lock_status || 'Aktif'}</td>
+        {portfolio.top_holdings.length === 0 ? (
+          <div className="p-8 text-center space-y-2">
+            <div className="text-sm font-bold text-slate-800 dark:text-slate-200">Portföy %100 GTL Nakit Kalkanında</div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+              Tüm açık pozisyonlar sıfırlandı. Sermayeniz (₺{portfolio.total_value.toLocaleString('tr-TR')}) GTL Para Piyasası Fonunda korunuyor. Yeni pozisyonlar için Otonom Tarama başlatabilirsiniz.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-100 dark:bg-slate-950 text-slate-500 uppercase text-[10px]">
+                <tr>
+                  <th className="text-left px-4 py-2.5">Enstrüman</th>
+                  <th className="text-left px-4 py-2.5">Piyasa</th>
+                  <th className="text-right px-4 py-2.5">Ağırlık</th>
+                  <th className="text-right px-4 py-2.5">Tutar (TL)</th>
+                  <th className="text-right px-4 py-2.5">Getiri</th>
+                  <th className="text-left px-4 py-2.5">Kural / Onay</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {portfolio.top_holdings.map(h => (
+                  <tr
+                    key={h.symbol}
+                    onClick={() => (h.market === 'FON' ? onOpenFund(h.symbol) : onOpenStock(h.symbol))}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer transition"
+                  >
+                    <td className="px-4 py-3">
+                      <div className="font-bold text-sky-600 dark:text-sky-400">{h.symbol}</div>
+                      <div className="text-[11px] text-slate-500">{h.name}</div>
+                    </td>
+                    <td className="px-4 py-3 font-mono font-semibold">{h.market}</td>
+                    <td className="px-4 py-3 text-right font-mono font-bold">%{h.weight}</td>
+                    <td className="px-4 py-3 text-right font-mono">₺{(h.amount || 0).toLocaleString('tr-TR')}</td>
+                    <td className={`px-4 py-3 text-right font-mono font-bold ${h.return >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
+                      {h.return >= 0 ? '+' : ''}%{h.return}
+                    </td>
+                    <td className="px-4 py-3 text-[11px] text-slate-500 dark:text-slate-400">{h.lock_status || 'Aktif'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Transaction History */}

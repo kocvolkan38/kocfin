@@ -381,19 +381,123 @@ def fetch_rss_news(finbert_service = None, limit: int = 15) -> List[Dict[str, An
 
 # ─── Full Instrument Analysis (Yahoo + Indicators + Composite) ────────
 
+SYMBOL_TO_YAHOO = {
+    "THYAO": "THYAO.IS",
+    "ASELS": "ASELS.IS",
+    "KCHOL": "KCHOL.IS",
+    "BIMAS": "BIMAS.IS",
+    "GARAN": "GARAN.IS",
+    "TUPRS": "TUPRS.IS",
+    "EREGL": "EREGL.IS",
+    "NVDA": "NVDA",
+    "AAPL": "AAPL",
+    "MSFT": "MSFT",
+    "GOOGL": "GOOGL",
+    "TSLA": "TSLA",
+    "AMD": "AMD",
+    "ONS ALTIN": "GC=F",
+    "ALTIN": "GC=F",
+    "GOLD": "GC=F",
+    "ONS GÜMÜŞ": "SI=F",
+    "GÜMÜŞ": "SI=F",
+    "BRENT": "BZ=F",
+    "PETROL": "BZ=F",
+    "WTI": "CL=F",
+    "BAKIR": "HG=F",
+    "USDTRY": "USDTRY=X",
+}
+
+def resolve_yahoo_symbol(symbol: str) -> str:
+    s = symbol.strip().upper()
+    if s in SYMBOL_TO_YAHOO:
+        return SYMBOL_TO_YAHOO[s]
+    return s
+
+def fetch_ohlc_candles(symbol: str, range_str: str = "3mo") -> List[Dict[str, Any]]:
+    """Fetches real daily OHLC candles formatted for TradingView Lightweight Charts."""
+    from datetime import datetime, timezone
+
+    allowed_ranges = {"1mo", "3mo", "6mo", "1y"}
+    r_str = range_str if range_str in allowed_ranges else "3mo"
+    upper = symbol.strip().upper()
+
+    # Derived TRY precious metals (Gram Altın / Gram Gümüş)
+    if upper in ("GRAM ALTIN", "GRAM GÜMÜŞ"):
+        metal_sym = "GC=F" if upper == "GRAM ALTIN" else "SI=F"
+        metal_chart = yahoo_client.fetch_chart(metal_sym, range_str=r_str, interval="1d")
+        fx_chart = yahoo_client.fetch_chart("USDTRY=X", range_str=r_str, interval="1d")
+        if not metal_chart or not fx_chart:
+            return []
+
+        fx_by_date: Dict[str, float] = {}
+        fx_ts = fx_chart.get("timestamp", [])
+        fx_closes = fx_chart.get("indicators", {}).get("quote", [{}])[0].get("close", [])
+        last_fx = fx_chart.get("meta", {}).get("regularMarketPrice") or 51.67
+        for i, ts_val in enumerate(fx_ts):
+            if i < len(fx_closes) and fx_closes[i] is not None:
+                d_str = datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%d")
+                fx_by_date[d_str] = float(fx_closes[i])
+                last_fx = float(fx_closes[i])
+
+        m_ts = metal_chart.get("timestamp", [])
+        m_q = metal_chart.get("indicators", {}).get("quote", [{}])[0]
+        m_o, m_h, m_l, m_c = m_q.get("open", []), m_q.get("high", []), m_q.get("low", []), m_q.get("close", [])
+        by_day: Dict[str, Dict[str, Any]] = {}
+        prev_fx = last_fx
+        for i, ts_val in enumerate(m_ts):
+            if i >= len(m_c) or m_c[i] is None:
+                continue
+            d_str = datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%d")
+            fx = fx_by_date.get(d_str, prev_fx)
+            prev_fx = fx
+            conv = fx / 31.1034768
+            c_v = round(float(m_c[i]) * conv, 2)
+            o_v = round(float(m_o[i]) * conv, 2) if i < len(m_o) and m_o[i] is not None else c_v
+            h_v = round(float(m_h[i]) * conv, 2) if i < len(m_h) and m_h[i] is not None else max(o_v, c_v)
+            l_v = round(float(m_l[i]) * conv, 2) if i < len(m_l) and m_l[i] is not None else min(o_v, c_v)
+            by_day[d_str] = {"time": d_str, "open": o_v, "high": h_v, "low": l_v, "close": c_v}
+        return [by_day[k] for k in sorted(by_day.keys())]
+
+    yahoo_sym = resolve_yahoo_symbol(upper)
+    chart_data = yahoo_client.fetch_chart(yahoo_sym, range_str=r_str, interval="1d")
+    if not chart_data:
+        return []
+
+    timestamps = chart_data.get("timestamp", [])
+    quotes = chart_data.get("indicators", {}).get("quote", [{}])[0]
+    opens = quotes.get("open", [])
+    highs = quotes.get("high", [])
+    lows = quotes.get("low", [])
+    closes = quotes.get("close", [])
+
+    by_day: Dict[str, Dict[str, Any]] = {}
+    for i, ts_val in enumerate(timestamps):
+        if i >= len(closes) or closes[i] is None:
+            continue
+        c_raw = float(closes[i])
+        dec = 4 if c_raw < 10 else 2
+        c_v = round(c_raw, dec)
+        o_v = round(float(opens[i]), dec) if i < len(opens) and opens[i] is not None else c_v
+        h_v = round(float(highs[i]), dec) if i < len(highs) and highs[i] is not None else max(o_v, c_v)
+        l_v = round(float(lows[i]), dec) if i < len(lows) and lows[i] is not None else min(o_v, c_v)
+        d_str = datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%d")
+        by_day[d_str] = {"time": d_str, "open": o_v, "high": h_v, "low": l_v, "close": c_v}
+
+    return [by_day[k] for k in sorted(by_day.keys())]
+
 def analyze_instrument(symbol: str, market_hint: str = "BIST") -> Optional[Dict[str, Any]]:
-    """Fetches real chart candles from Yahoo and computes indicators & composite score."""
+    """Fetches real chart candles from Yahoo and computes indicators, accurate daily % change & composite score."""
     chart_data = yahoo_client.fetch_chart(symbol, range_str="1mo", interval="1d")
     if not chart_data:
         return None
 
     meta = chart_data.get("meta", {})
     currency = meta.get("currency", "TRY" if symbol.endswith(".IS") else "USD")
-    price = meta.get("regularMarketPrice") or 0.0
-    prev_close = meta.get("chartPreviousClose") or meta.get("previousClose") or price
-    change_pct = round(((price - prev_close) / prev_close) * 100, 2) if prev_close else 0.0
+    raw_price = meta.get("regularMarketPrice") or 0.0
+    dec = 4 if (raw_price < 10 or symbol.endswith("=X")) else 2
+    price = round(float(raw_price), dec) if raw_price else 0.0
 
-    # Extract historical candles
+    # Extract historical candles first so we can compute true DAILY previous close
     timestamps = chart_data.get("timestamp", [])
     quotes = chart_data.get("indicators", {}).get("quote", [{}])[0]
     closes = quotes.get("close", [])
@@ -405,15 +509,30 @@ def analyze_instrument(symbol: str, market_hint: str = "BIST") -> Optional[Dict[
     raw_prices = []
     for i in range(len(timestamps)):
         if i < len(closes) and closes[i] is not None:
-            c_val = round(closes[i], 2)
+            c_val = round(float(closes[i]), dec)
             raw_prices.append(c_val)
             candles.append({
                 "time": timestamps[i],
                 "close": c_val,
-                "high": round(highs[i], 2) if i < len(highs) and highs[i] is not None else c_val,
-                "low": round(lows[i], 2) if i < len(lows) and lows[i] is not None else c_val,
+                "high": round(float(highs[i]), dec) if i < len(highs) and highs[i] is not None else c_val,
+                "low": round(float(lows[i]), dec) if i < len(lows) and lows[i] is not None else c_val,
                 "volume": volumes[i] if i < len(volumes) and volumes[i] is not None else 0
             })
+
+    if price <= 0 and raw_prices:
+        price = raw_prices[-1]
+
+    # IMPORTANT: meta.chartPreviousClose in a 1mo chart is the close from 1 MONTH ago!
+    # Use previous trading day's close (raw_prices[-2]) for accurate daily change_pct.
+    meta_prev = meta.get("previousClose") or meta.get("regularMarketPreviousClose")
+    if meta_prev and float(meta_prev) > 0:
+        prev_close = float(meta_prev)
+    elif len(raw_prices) >= 2:
+        prev_close = raw_prices[-2]
+    else:
+        prev_close = meta.get("chartPreviousClose") or price
+
+    change_pct = round(((price - prev_close) / prev_close) * 100, 2) if prev_close else 0.0
 
     # Indicators
     rsi = calculate_rsi(raw_prices, 14)
@@ -438,7 +557,7 @@ def analyze_instrument(symbol: str, market_hint: str = "BIST") -> Optional[Dict[
         "price": price,
         "currency": currency,
         "change_pct": change_pct,
-        "bid": round(price * 0.999, 2),
+        "bid": round(price * 0.999, dec),
         "ask": price,
         "indicators": indicators_map,
         "composite": composite,
