@@ -221,13 +221,15 @@ class NemotronService:
                             if turkish_lines:
                                 clean_text = "\n".join(turkish_lines).strip()
 
+                    final_text = clean_text.strip() or raw_content.strip()
                     return {
                         "mode": "live",
                         "model": self.model,
                         "agent_id": agent_id,
-                        "analysis": clean_text.strip() or raw_content.strip(),
+                        "analysis": final_text,
                         "confidence": random.randint(86, 98),
-                        "status": "success"
+                        "status": "success",
+                        "office_action": self._build_office_action(agent_id, final_text)
                     }
 
             except Exception as e:
@@ -262,5 +264,34 @@ class NemotronService:
             "analysis": analysis_text,
             "action": action,
             "confidence": confidence,
-            "status": "success"
+            "status": "success",
+            "office_action": self._build_office_action(agent_id, analysis_text)
+        }
+
+    def _build_office_action(self, agent_id: str, analysis_text: str) -> Dict[str, Any]:
+        gist = analysis_text.replace("\n", " ").strip()[:88]
+        if agent_id == "volkan":
+            return {
+                "kind": "team_huddle",
+                "from_agent": "volkan",
+                "gist": gist,
+                "category": "decision",
+                "linger_sec": 5.5
+            }
+        if agent_id == "mujde":
+            return {
+                "kind": "deliver_news",
+                "from_agent": "mujde",
+                "to_agent": "volkan",
+                "gist": gist,
+                "category": "news",
+                "linger_sec": 4.5
+            }
+        return {
+            "kind": "visit_volkan",
+            "from_agent": agent_id,
+            "to_agent": "volkan",
+            "gist": gist,
+            "category": "analysis",
+            "linger_sec": 4.8
         }

@@ -7,9 +7,13 @@ import {
   Sparkles,
   Bot,
   Send,
-  MessageCircle
+  MessageCircle,
+  Coffee,
+  Footprints
 } from 'lucide-react';
 import type { AgentInfo, FinbertNewsItem } from '../types';
+import { assetUrl } from '../game/assets';
+import { generateDemoAnalysis } from '../services/demoSimulator';
 
 interface ChatMessage {
   role: 'user' | 'agent';
@@ -21,18 +25,24 @@ interface AgentDrawerProps {
   agent: AgentInfo | null;
   newsFeed?: FinbertNewsItem[];
   portfolioBeta?: number;
+  isDemoMode?: boolean;
   onClose: () => void;
   onAnalyze: (agentId: string, symbol?: string, prompt?: string) => Promise<any>;
   onSendArcade: (agentId: string) => void;
+  onSendCoffee?: (agentId: string) => void;
+  onVisitVolkan?: (agentId: string) => void;
 }
 
 export const AgentDrawer: React.FC<AgentDrawerProps> = ({
   agent,
   newsFeed = [],
   portfolioBeta,
+  isDemoMode = false,
   onClose,
   onAnalyze,
   onSendArcade,
+  onSendCoffee,
+  onVisitVolkan,
 }) => {
   const [customPrompt, setCustomPrompt] = useState('');
   const [symbol, setSymbol] = useState('');
@@ -80,16 +90,25 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
     setChatMessages(prev => [...prev, { role: 'user', text: userMsg, timestamp: ts }]);
     setChatLoading(true);
     try {
+      if (isDemoMode) {
+        const sim = generateDemoAnalysis(agent.id, undefined, userMsg);
+        const agentTs = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+        setChatMessages(prev => [...prev, { role: 'agent', text: sim.analysis, timestamp: agentTs }]);
+        return;
+      }
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agent_id: agent.id, message: userMsg }),
       });
+      if (!res.ok) throw new Error('API offline');
       const data = await res.json();
       const agentTs = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
       setChatMessages(prev => [...prev, { role: 'agent', text: data.reply || 'Yanıt alınamadı.', timestamp: agentTs }]);
-    } catch (e) {
-      setChatMessages(prev => [...prev, { role: 'agent', text: 'Bağlantı hatası. Sunucu kontrol edilsin.', timestamp: ts }]);
+    } catch {
+      const sim = generateDemoAnalysis(agent.id, undefined, userMsg);
+      const agentTs = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+      setChatMessages(prev => [...prev, { role: 'agent', text: sim.analysis, timestamp: agentTs }]);
     } finally {
       setChatLoading(false);
     }
@@ -116,7 +135,8 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
 
           <div className="w-12 h-12 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center overflow-hidden">
             <img
-              src={`/avatars/${agent.id}.png`}
+              src={assetUrl(`avatars/${agent.id}.png`)}
+              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
               alt={agent.name}
               className="w-12 h-12 object-contain pixel-canvas drop-shadow"
             />
@@ -330,13 +350,29 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
         </div>
 
         {/* Action buttons */}
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <button
             onClick={() => onSendArcade(agent.id)}
-            className="flex-1 py-2 px-3 bg-pink-950/40 hover:bg-pink-900/50 border border-pink-500/40 text-pink-300 rounded-xl transition flex items-center justify-center gap-1.5 font-semibold text-xs"
+            className="py-2 px-2.5 bg-pink-950/40 hover:bg-pink-900/50 border border-pink-500/40 text-pink-300 rounded-xl transition flex items-center justify-center gap-1.5 font-semibold text-xs"
           >
-            <Gamepad2 size={14} /> Arcade'e Gönder
+            <Gamepad2 size={14} /> Arcade
           </button>
+          {onSendCoffee && (
+            <button
+              onClick={() => onSendCoffee(agent.id)}
+              className="py-2 px-2.5 bg-amber-950/40 hover:bg-amber-900/50 border border-amber-500/40 text-amber-300 rounded-xl transition flex items-center justify-center gap-1.5 font-semibold text-xs"
+            >
+              <Coffee size={14} /> Kahve Molası
+            </button>
+          )}
+          {onVisitVolkan && agent.id !== 'volkan' && (
+            <button
+              onClick={() => onVisitVolkan(agent.id)}
+              className="col-span-2 py-2 px-3 bg-sky-950/50 hover:bg-sky-900/60 border border-sky-500/40 text-sky-300 rounded-xl transition flex items-center justify-center gap-1.5 font-semibold text-xs"
+            >
+              <Footprints size={14} /> Volkan'ın Masasına Rapor Götür
+            </button>
+          )}
         </div>
 
         {/* Nemotron Analysis Form */}

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import type { PortfolioData, PortfolioHolding } from '../types';
 import { CheckCircle2, Lock, ShieldCheck } from 'lucide-react';
+import { PixelText } from './ui/PixelText';
 
 interface PortfolioSummaryProps {
   portfolio: PortfolioData | null;
@@ -31,9 +32,10 @@ export const PortfolioSummary: React.FC<PortfolioSummaryProps> = ({
           className="flex items-center gap-2 px-3 py-2 bg-slate-900/90 hover:bg-slate-800/90 border border-slate-700/80 rounded-xl shadow-xl backdrop-blur-md text-xs font-semibold text-white transition group"
         >
           <Wallet size={15} className="text-emerald-400 group-hover:scale-110 transition-transform" />
-          <span>₺{portfolio.total_value.toLocaleString('tr-TR')}</span>
-          <span className="text-emerald-400 font-mono text-[11px] flex items-center">
-            <ArrowUpRight size={12} /> +%{portfolio.daily_pnl}
+          <PixelText text={`₺${portfolio.total_value.toLocaleString('tr-TR')}`} pixelSize={2} color="#ffffff" />
+          <span className="text-emerald-400 font-mono text-[11px] flex items-center gap-0.5">
+            <ArrowUpRight size={12} />
+            <PixelText text={`${portfolio.daily_pnl >= 0 ? '+' : ''}%${portfolio.daily_pnl}`} pixelSize={2} color="#34d399" />
           </span>
           {isOpen ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
         </button>

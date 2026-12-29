@@ -36,6 +36,12 @@ nemotron = NemotronService(
 
 ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
 
+# Persistent data directory for Office Layout & Character Profiles (Phase 3 & 4)
+DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
+os.makedirs(DATA_DIR, exist_ok=True)
+LAYOUT_FILE = os.path.join(DATA_DIR, "layout.json")
+CHARACTERS_FILE = os.path.join(DATA_DIR, "characters.json")
+
 # Simulation clock state (allows user to test different times of day)
 clock_state = {
     "is_simulated": False,
@@ -391,6 +397,81 @@ class NewsDispatchPayload(BaseModel):
 class ArcadePayload(BaseModel):
     agent_id: str
 
+class OfficeVisitPayload(BaseModel):
+    from_agent: str
+    to_agent: Optional[str] = "volkan"
+    gist: str
+    category: Optional[str] = "analysis"
+    linger_sec: Optional[float] = 4.5
+
+@app.get("/api/layout")
+def get_office_layout():
+    if os.path.exists(LAYOUT_FILE):
+        try:
+            with open(LAYOUT_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"default": True}
+
+@app.put("/api/layout")
+async def save_office_layout(request: Request):
+    data = await request.json()
+    with open(LAYOUT_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    add_log("volkan", "Volkan", "OFİS DÜZENİ", "Ofis düzeni (JSON layout) güncellendi ve kaydedildi.")
+    return {"success": True}
+
+@app.post("/api/layout/reset")
+def reset_office_layout():
+    if os.path.exists(LAYOUT_FILE):
+        os.remove(LAYOUT_FILE)
+    add_log("volkan", "Volkan", "OFİS DÜZENİ", "Ofis düzeni varsayılan şablona sıfırlandı.")
+    return {"success": True}
+
+@app.get("/api/characters")
+def get_character_profiles():
+    if os.path.exists(CHARACTERS_FILE):
+        try:
+            with open(CHARACTERS_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"profiles": []}
+
+@app.put("/api/characters")
+async def save_character_profiles(request: Request):
+    data = await request.json()
+    with open(CHARACTERS_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    add_log("volkan", "Volkan", "KADRO", "Analist karakter görünümleri ve kadro kaydedildi.")
+    return {"success": True}
+
+@app.post("/api/characters/reset")
+def reset_character_profiles():
+    if os.path.exists(CHARACTERS_FILE):
+        os.remove(CHARACTERS_FILE)
+    return {"success": True}
+
+@app.post("/api/office/visit")
+async def trigger_office_visit(payload: OfficeVisitPayload):
+    ist_dt = get_current_istanbul_time()
+    ev = {
+        "type": "AGENT_VISIT",
+        "action": {
+            "kind": "visit_volkan",
+            "from_agent": payload.from_agent,
+            "to_agent": payload.to_agent or "volkan",
+            "gist": payload.gist,
+            "category": payload.category or "analysis",
+            "linger_sec": payload.linger_sec or 4.5,
+        },
+        "thoughts": agent_thoughts,
+        "timestamp": ist_dt.strftime("%H:%M:%S")
+    }
+    await event_queue.put(ev)
+    return {"success": True}
+
 @app.get("/api/status")
 def get_status():
     ist_dt = get_current_istanbul_time()
@@ -671,6 +752,7 @@ async def simulation_loop():
                     "agent_name": name,
                     "bubble": f"Analiz bitti: {analysis_res.get('analysis', '')[:35]}...",
                     "analysis": analysis_res,
+                    "office_action": analysis_res.get("office_action"),
                     "thoughts": agent_thoughts,
                     "timestamp": ist_dt.strftime("%H:%M:%S")
                 }
@@ -1002,5 +1084,6 @@ if os.path.exists(frontend_dist):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
+    port = int(os.getenv("PORT", "8001"))
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=True)
 

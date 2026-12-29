@@ -20,12 +20,12 @@ if [ ! -d "frontend/dist" ]; then
 fi
 
 echo "=========================================================="
-echo "🌐 KocFin Hizmeti Başlatılıyor: http://0.0.0.0:8000"
+echo "🌐 KocFin Hizmeti Başlatılıyor: http://0.0.0.0:${PORT:-8001}"
 echo "🎮 Canlı Trading Floor, Türkiye Saati ve Arcade Modu Aktif"
 echo "=========================================================="
 
 cd backend
 HOST="${HOST:-0.0.0.0}"
-PORT="${PORT:-8000}"
+PORT="${PORT:-8001}"
 .venv/bin/python3 -m uvicorn main:app --host "$HOST" --port "$PORT" --timeout-graceful-shutdown 1
 

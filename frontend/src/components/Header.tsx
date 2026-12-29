@@ -9,7 +9,13 @@ import {
   AlertCircle,
   Sun,
   Moon,
-  Sunset
+  Sunset,
+  Hammer,
+  Palette,
+  Users,
+  Volume2,
+  VolumeX,
+  Radio
 } from 'lucide-react';
 import type { ClockSchedule } from '../types';
 
@@ -18,25 +24,42 @@ interface HeaderProps {
   clockSchedule: ClockSchedule | null;
   isSimulatedTime: boolean;
   isConfigured: boolean;
+  isDemoMode: boolean;
   isDarkTheme: boolean;
+  isEditorOpen: boolean;
+  sfxEnabled: boolean;
+  radioEnabled: boolean;
   onToggleTheme: () => void;
   onOpenApiKeyModal: () => void;
   onToggleTimeSimulation: (isSim: boolean, hour?: number, minute?: number) => void;
-
   onTriggerArcade: () => void;
   onDispatchQuickNews: () => void;
+  onTriggerHuddle: () => void;
+  onToggleEditor: () => void;
+  onOpenCharacters: () => void;
+  onToggleSfx: () => void;
+  onToggleRadio: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   clockSchedule,
   isSimulatedTime,
   isConfigured,
+  isDemoMode,
   isDarkTheme,
+  isEditorOpen,
+  sfxEnabled,
+  radioEnabled,
   onToggleTheme,
   onOpenApiKeyModal,
   onToggleTimeSimulation,
   onTriggerArcade,
   onDispatchQuickNews,
+  onTriggerHuddle,
+  onToggleEditor,
+  onOpenCharacters,
+  onToggleSfx,
+  onToggleRadio,
 }) => {
 
   const [showTimePopover, setShowTimePopover] = useState(false);
@@ -61,7 +84,7 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="font-bold text-base tracking-tight text-white flex items-center gap-1.5">
               KocFin
               <span className="text-[10px] uppercase font-pixel tracking-wider px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                Live
+                {isDemoMode ? 'Web Demo' : 'Live'}
               </span>
             </span>
           </div>
@@ -238,6 +261,65 @@ export const Header: React.FC<HeaderProps> = ({
           <span className="hidden sm:inline">Haber</span>
         </button>
 
+        {/* Team Huddle Trigger (Phase 2) */}
+        <button
+          onClick={onTriggerHuddle}
+          className="p-2 bg-indigo-950/40 hover:bg-indigo-900/60 border border-indigo-500/40 text-indigo-300 rounded-xl transition flex items-center gap-1.5 text-xs font-semibold"
+          title="Ekibi Volkan'ın toplantı masasına çağır"
+        >
+          <Users size={15} />
+          <span className="hidden xl:inline">Toplantı</span>
+        </button>
+
+        {/* Character Wardrobe Customizer (Phase 3A) */}
+        <button
+          onClick={onOpenCharacters}
+          className="p-2 bg-emerald-950/40 hover:bg-emerald-900/60 border border-emerald-500/40 text-emerald-300 rounded-xl transition flex items-center gap-1.5 text-xs font-semibold"
+          title="Karakter Gardırobu & Analist Kadrosu"
+        >
+          <Palette size={15} />
+          <span className="hidden xl:inline">Karakterler</span>
+        </button>
+
+        {/* Office Layout Editor Toggle (Phase 4) */}
+        <button
+          onClick={onToggleEditor}
+          className={`p-2 rounded-xl border transition flex items-center gap-1.5 text-xs font-semibold ${
+            isEditorOpen
+              ? 'bg-amber-500/30 border-amber-400 text-amber-200'
+              : 'bg-amber-950/30 hover:bg-amber-900/50 border-amber-500/40 text-amber-300'
+          }`}
+          title="Ofis Düzen Editörünü Aç / Kapat"
+        >
+          <Hammer size={15} />
+          <span className="hidden xl:inline">Ofis Düzeni</span>
+        </button>
+
+        {/* Sound & 8-Bit Office Radio (Phase 5) */}
+        <button
+          onClick={onToggleSfx}
+          className={`p-2 rounded-xl border transition text-xs ${
+            sfxEnabled
+              ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-400'
+          }`}
+          title={sfxEnabled ? 'Bildirim Seslerini Kapat' : 'Bildirim Seslerini Aç'}
+        >
+          {sfxEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+        </button>
+
+        <button
+          onClick={onToggleRadio}
+          className={`p-2 rounded-xl border transition text-xs ${
+            radioEnabled
+              ? 'bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-300 animate-pulse'
+              : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-400'
+          }`}
+          title={radioEnabled ? '8-Bit Ofis Radyosunu Kapat' : '8-Bit Ofis Radyosunu Aç'}
+        >
+          <Radio size={14} />
+        </button>
+
         {/* Theme Toggle Button */}
         <button
           onClick={onToggleTheme}
@@ -245,13 +327,11 @@ export const Header: React.FC<HeaderProps> = ({
           title={isDarkTheme ? 'Açık Temaya Geç' : 'Koyu Temaya Geç'}
         >
           {isDarkTheme ? <Sun size={14} className="text-amber-400" /> : <Moon size={14} className="text-indigo-400" />}
-          <span className="hidden sm:inline">{isDarkTheme ? 'Açık' : 'Koyu'}</span>
         </button>
 
         {/* NVIDIA NIM Key button */}
         <button
           onClick={onOpenApiKeyModal}
-
           className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition flex items-center gap-1.5 shadow-sm ${
             isConfigured
               ? 'bg-emerald-950/50 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/50'
@@ -259,7 +339,7 @@ export const Header: React.FC<HeaderProps> = ({
           }`}
         >
           <Key size={13} />
-          <span className="hidden sm:inline">{isConfigured ? 'NIM Aktif' : 'NIM API Key'}</span>
+          <span className="hidden sm:inline">{isConfigured ? 'NIM Aktif' : 'NIM API'}</span>
           {isConfigured ? (
             <CheckCircle2 size={12} className="text-emerald-400" />
           ) : (

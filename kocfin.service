@@ -11,7 +11,7 @@ ExecStart=/opt/kocfin/start.sh
 Restart=always
 RestartSec=5
 Environment=HOST=0.0.0.0
-Environment=PORT=8000
+Environment=PORT=8001
 
 [Install]
 WantedBy=multi-user.target

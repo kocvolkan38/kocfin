@@ -5,6 +5,7 @@ interface ApiKeyModalProps {
   isOpen: boolean;
   onClose: () => void;
   isConfigured: boolean;
+  isDemoMode?: boolean;
   currentModel: string;
   onSave: (apiKey: string, model: string) => Promise<boolean>;
 }
@@ -13,6 +14,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
   isOpen,
   onClose,
   isConfigured,
+  isDemoMode = false,
   currentModel,
   onSave,
 }) => {
@@ -96,6 +98,11 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         </div>
 
         <div className="mb-5 p-3.5 bg-slate-800/60 border border-slate-700/50 rounded-xl text-xs space-y-2">
+          {isDemoMode && (
+            <div className="p-2.5 bg-sky-950/50 border border-sky-500/30 rounded-lg text-sky-200 text-[11px] leading-relaxed">
+              <strong>Tarayıcı Demo Modu:</strong> Bu sayfa GitHub Pages üzerinde tamamen tarayıcınızda çalışır ve güvenlik nedeniyle hiçbir API anahtarı içermez. Canlı NVIDIA NIM bağlantısı için projeyi kendi sunucunuzda <code className="font-mono text-emerald-300">backend/.env</code> ile çalıştırabilirsiniz.
+            </div>
+          )}
           <div className="flex items-center justify-between">
             <span className="text-slate-400">Model URL (Gömülü):</span>
             <span className="font-mono text-emerald-400">https://integrate.api.nvidia.com/v1</span>

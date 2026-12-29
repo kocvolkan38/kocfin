@@ -1,6 +1,29 @@
-# 🚀 KocFin - Canlı AI Çoklu-Ajan Portföy & İşlem Odası (Trading Floor)
+# 🚀 KocFin — Canlı AI Çoklu-Ajan Portföy & İşlem Odası (Trading Floor)
 
-KocFin, Kantan (`kantan.news/game`) konseptinden ilham alınarak geliştirilmiş; **NVIDIA NIM Nemotron** modeli ile güçlendirilmiş **2D Pixel-Art Canlı Finans ve Portföy Simülasyonu**dur.
+<p align="center">
+  <a href="https://kocvolkan38.github.io/kocfin/" target="_blank" rel="noopener noreferrer">
+    <img src="docs/assets/open_browser_button.svg" alt="KocFin — Tarayıcıda Aç (Canlı Demo)" width="380" />
+  </a>
+</p>
+
+<p align="center">
+  <strong>Kurulumsuz dene:</strong> Yukarıdaki butona tıklayarak veya <a href="https://kocvolkan38.github.io/kocfin/">kocvolkan38.github.io/kocfin</a> adresinden KocFin 2D Pixel-Art İşlem Odasını doğrudan tarayıcında çalıştırabilirsin.
+</p>
+
+---
+
+KocFin; **NVIDIA NIM Nemotron** ve **ProsusAI/FinBERT** ile güçlendirilmiş, **React 19 + TypeScript + HTML5 Canvas + FastAPI** tabanlı **2D Pixel-Art Canlı Finans ve Çoklu-Ajan Portföy Simülasyonu**dur.
+
+## ✨ Öne Çıkan Özellikler
+
+* **Pixel-Perfect Kamera & Takip:** 1×–5× tam piksel yakınlaştırma (zoom), sürükle-kaydır (pan), dokunmatik pinch-zoom ve seçili ajanı otomatik takip eden kamera (`cameraFollow`).
+* **Grid Tabanlı BFS Pathfinding & Y-Sort:** 44×20 ofis haritasında ajanlar duvarlara ve mobilyalara çarpmadan gerçek en kısa yoldan yürür; Volkan'ın fotoselli cam kapısı yaklaşan ajana otomatik açılır.
+* **Ajanlar Arası Ziyaret & RPG Diyalog Bandı:** Analistler raporlarını Volkan'ın masasına yürüyerek götürür, Müjde sıcak haberleri ilgili masaya taşır, ekip toplantı masasında bir araya gelir ve ekranın altında RPG tarzı diyalog kutusu açılır.
+* **Karakter Gardırobu & Yeni Analist Ekleme:** LimeZu 16×16 karakterler için ten rengini koruyan gerçek piksel palet renklendirme, piksel aksesuarlar (taç, kulaklık, gözlük, kravat, yıldız) ve ofise yeni özel analist ekleme.
+* **Görsel Ofis Düzen Editörü (JSON Layout):** Mobilya yerleştirme/taşıma/silme, zemin boyama, Geri Al (Undo), JSON İçe/Dışa Aktar ve otomatik güncellenen BFS yol haritası.
+* **Pixel UI, Ses Efektleri & 8-Bit Ofis Radyosu:** Crisp 3×5 piksel sayı göstergesi, opsiyonel bildirim sesleri ve açılıp kapatılabilir 8-bit ambient ofis radyosu.
+* **Türkiye Saati Senkronizasyonu & Zaman Simülatörü:** BIST, NASDAQ, TEFAS ve Emtia seans saatlerine göre mesai takibi; gündüz / gün batımı / gece aydınlatması ve KF-84 retro arcade molaları.
+* **Güvenli Tarayıcı Demo Modu:** GitHub Pages üzerinde hiçbir backend veya API anahtarı gerektirmeden tarayıcı içi simülasyon motoruyla eksiksiz çalışır.
 
 ---
 
@@ -8,32 +31,37 @@ KocFin, Kantan (`kantan.news/game`) konseptinden ilham alınarak geliştirilmiş
 
 | Karakter | Rol | Takip Ettiği Piyasa | Mesai Saatleri (TR) | Davranış & Özellik |
 | :--- | :--- | :--- | :--- | :--- |
-| **Volkan** | **Baş Portföy Yöneticisi** | Tüm Portföy | 09:00 - 23:30 | Tüm piyasalar kapanana kadar merkez masasında ekibi yönetir, Nemotron ile nihai kararları onaylar. |
+| **Volkan** | **Baş Portföy Yöneticisi** | Tüm Portföy | 09:00 - 23:30 | Merkez ofisinde ekibi yönetir, Nemotron ile nihai kararları onaylar/reddeder. |
 | **Cengiz** | **BIST Kıdemli Analisti** | Borsa İstanbul | 09:30 - 18:30 | 10:00 seansı öncesi gelir, KAP ve hisse çarpanlarını inceler. |
 | **Asuman** | **NASDAQ Analisti** | ABD Borsaları | 16:00 - 23:30 | Wall Street açılışında masasında olur; teknoloji hisselerini analiz eder. |
 | **Doğan** | **Fon Analisti** | TEFAS / Tahvil | 09:00 - 18:00 | Para piyasası, eurobond ve getiri eğrilerini takip eder. |
 | **Demir** | **Emtia Analisti** | Ons Altın / Petrol | 09:00 - 20:30 | Değerli metaller ve küresel emtia dengesini izler. |
-| **Müjde** | **Haberci & İstihbarat** | Global Haberler | Dinamik | Haber terminalinden gelen sıcak haberleri koşarak ilgili uzmanın masasına taşır. |
+| **Müjde** | **Haberci & İstihbarat** | Global Haberler | 09:00 - 23:30 | Sıcak haberleri FinBERT ile puanlayıp ilgili uzmanın masasına koşarak taşır. |
 
 ---
 
-## 🕹️ Özel Özellikler
+## 🔒 Güvenlik ve API Anahtarı Politikası
 
-1. **Retro Arcade Oyun Makinesi (KF-84):** Mola alanında yer alır. Ajanlar piyasanın sakin olduğu anlarda veya molada arcade makinesinin başına giderek oyun oynar ve yüksek skor baloncukları çıkarır.
-2. **Türkiye Saati ile Senkron Duvar Saati:** Ofisin duvarında İstanbul saati (UTC+3) anlık işler. Ajanlar piyasalar açılmadan 30 dk önce gelir, piyasa kapanışından 30 dk sonra çıkar.
-3. **Zaman Simülatörü:** Üst bardaki saate tıklayarak istediğin saati (09:30 BIST açılışı, 16:30 NASDAQ açılışı, 21:00 Akşam seansı vb.) simüle edebilirsin.
-4. **Gece / Gündüz Aydınlatması:** Saat 17:00'de gün batımı altın tonuna, 19:30'dan sonra ise koyu gece moduna geçer; monitörler, arcade makinesi ve lambalar neon parıldar.
-5. **Kantan Tarzı Canlı Log Akışı:** Ekranın altında akan kartlar ve genişletilebilir terminal paneli.
-6. **NVIDIA NIM API Kutusu:** Sağ üstteki butona tıklayarak API anahtarını girebilir, anında test edebilirsin. Anahtar girilmediğinde sistem otomatik olarak zengin finansal simülasyon modunda çalışır.
+* Bu repoda **asla** gerçek API anahtarı veya `.env` dosyası tutulmaz (`.gitignore` ile korunmaktadır).
+* Canlı NVIDIA NIM bağlantısı yalnızca kendi sunucunuzda oluşturacağınız `backend/.env` dosyası üzerinden çalışır (`backend/.env.example` şablonunu kopyalayın).
+* API anahtarı girilmediğinde hem sunucu hem de GitHub Pages sürümü otomatik olarak yerleşik finansal simülasyon modunda çalışır.
 
 ---
 
-## 🚀 Başlatma
+## 🛠️ Kendi Sunucunda Çalıştırma
 
-Terminalde tek bir komutla başlatabilirsin:
+### Docker Compose ile (Önerilen — Port `8001`)
+
+```bash
+cp backend/.env.example backend/.env
+# İsteğe bağlı: backend/.env içine kendi NVIDIA_API_KEY anahtarınızı ekleyin
+docker compose up -d --build
+```
+
+Tarayıcınızda **[http://localhost:8001](http://localhost:8001)** adresini açın.
+
+### Manuel Başlatma
 
 ```bash
 ./start.sh
 ```
-
-Ardından tarayıcında **[http://127.0.0.1:8000](http://127.0.0.1:8000)** adresine gitmen yeterlidir!
