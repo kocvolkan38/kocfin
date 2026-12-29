@@ -37,9 +37,23 @@ export class OfficeCamera {
   }
 
   public fitToView() {
-    const fitZ = Math.min(this.viewW / this.worldW, this.viewH / this.worldH);
-    this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, Math.round(fitZ * 2) / 2));
-    this.centerWorld();
+    const isPortrait = this.viewH > this.viewW;
+    if (isPortrait) {
+      // On vertical mobile screens, fill the viewport height nicely so the user gets full-screen crisp pixel art
+      // and can smoothly pan horizontally & vertically across all rooms.
+      const heightZoom = this.viewH / this.worldH;
+      this.zoom = Math.max(1.5, Math.min(3.5, Math.round(heightZoom * 2) / 2));
+      // Center on Volkan's executive suite & central corridor
+      const visibleW = this.viewW / this.zoom;
+      const visibleH = this.viewH / this.zoom;
+      this.panX = this.worldW * 0.48 - visibleW / 2;
+      this.panY = this.worldH * 0.45 - visibleH / 2;
+      this.clampPan();
+    } else {
+      const fitZ = Math.min(this.viewW / this.worldW, this.viewH / this.worldH);
+      this.zoom = Math.max(this.minZoom, Math.min(this.maxZoom, Math.round(fitZ * 2) / 2));
+      this.centerWorld();
+    }
     this.followAgentId = null;
   }
 

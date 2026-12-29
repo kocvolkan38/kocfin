@@ -8,9 +8,27 @@ import type {
   AgentId,
   ClockSchedule,
   FinbertNewsItem,
+  MarketPriceItem,
   PortfolioData,
   VolkanDecisionBadge,
 } from '../types';
+
+export function createInitialDemoPrices(): Record<string, MarketPriceItem> {
+  return {
+    THYAO: { symbol: 'THYAO', name: 'Türk Hava Yolları', market: 'BIST', price: 312.25, currency: 'TRY', change_pct: 2.15, bid: 312.0, ask: 312.25 },
+    ASELS: { symbol: 'ASELS', name: 'Aselsan Elektronik', market: 'BIST', price: 62.4, currency: 'TRY', change_pct: 1.45, bid: 62.35, ask: 62.4 },
+    KCHOL: { symbol: 'KCHOL', name: 'Koç Holding', market: 'BIST', price: 184.8, currency: 'TRY', change_pct: 0.85, bid: 184.7, ask: 184.8 },
+    BIMAS: { symbol: 'BIMAS', name: 'BİM Birleşik Mağazalar', market: 'BIST', price: 482.5, currency: 'TRY', change_pct: -0.3, bid: 482.0, ask: 482.5 },
+    NVDA: { symbol: 'NVDA', name: 'NVIDIA Corporation', market: 'NASDAQ', price: 138.45, currency: 'USD', change_pct: 3.8, bid: 138.4, ask: 138.45 },
+    AAPL: { symbol: 'AAPL', name: 'Apple Inc.', market: 'NASDAQ', price: 232.1, currency: 'USD', change_pct: 1.1, bid: 232.0, ask: 232.1 },
+    MSFT: { symbol: 'MSFT', name: 'Microsoft Corporation', market: 'NASDAQ', price: 418.5, currency: 'USD', change_pct: 0.95, bid: 418.4, ask: 418.5 },
+    'ONS ALTIN': { symbol: 'ONS ALTIN', name: 'Altın Spot (XAU/USD)', market: 'EMTIA', price: 2695.5, currency: 'USD', change_pct: 0.75, bid: 2695.2, ask: 2695.5 },
+    'GRAM ALTIN': { symbol: 'GRAM ALTIN', name: 'Gram Altın (TL)', market: 'EMTIA', price: 2964.2, currency: 'TRY', change_pct: 0.82, bid: 2958.0, ask: 2964.2 },
+    BRENT: { symbol: 'BRENT', name: 'Brent Ham Petrol', market: 'EMTIA', price: 74.3, currency: 'USD', change_pct: -1.2, bid: 74.25, ask: 74.3 },
+    PPZ: { symbol: 'PPZ', name: 'Azimut Para Piyasası Fonu', market: 'FON', price: 4.8215, currency: 'TRY', change_pct: 0.12, bid: 4.8215, ask: 4.8215 },
+    TI3: { symbol: 'TI3', name: 'İş Portföy Teknoloji Karma Fonu', market: 'FON', price: 3.452, currency: 'TRY', change_pct: 1.4, bid: 3.452, ask: 3.452 },
+  };
+}
 
 export function buildIstanbulClock(isSimulated: boolean, simHour: number, simMin: number): ClockSchedule {
   const now = new Date();

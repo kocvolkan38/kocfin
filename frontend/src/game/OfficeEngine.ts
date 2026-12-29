@@ -518,6 +518,7 @@ export class OfficeEngine {
       const clicked = this.hitTestAgent(world.x, world.y);
       if (clicked) {
         this.selectedAgentId = clicked;
+        this.followAgent(clicked);
         this.config.onAgentClick(clicked);
       }
     };
@@ -568,9 +569,30 @@ export class OfficeEngine {
       }
     };
 
-    const onTouchEnd = () => {
+    const onTouchEnd = (e: TouchEvent) => {
+      const wasDrag = this.dragMoved;
       this.isDragging = false;
+      this.dragMoved = false;
       this.lastPinchDist = 0;
+
+      if (!wasDrag && e.changedTouches.length === 1) {
+        const touch = e.changedTouches[0];
+        const { sx, sy } = this.getCanvasLocalPos(touch.clientX, touch.clientY);
+        const world = this.camera.screenToWorld(sx, sy);
+
+        if (this.editorMode) {
+          this.handleEditorClick(world.x, world.y);
+          return;
+        }
+
+        const clicked = this.hitTestAgent(world.x, world.y);
+        if (clicked) {
+          this.selectedAgentId = clicked;
+          // Auto-follow tapped agent on mobile so camera tracks them as they walk!
+          this.followAgent(clicked);
+          this.config.onAgentClick(clicked);
+        }
+      }
     };
 
     this.canvas.addEventListener('wheel', onWheel, { passive: false });

@@ -9,13 +9,16 @@ import { ZoomControls } from './components/ZoomControls';
 import { OfficeDialogBar } from './components/OfficeDialogBar';
 import { CharacterCustomizerModal } from './components/CharacterCustomizerModal';
 import { LayoutEditorToolbar } from './components/LayoutEditorToolbar';
+import { FinancePortal } from './components/finance/FinancePortal';
 import { cloneLayout, createDefaultLayout } from './game/layout/defaultLayout';
 import { soundEngine } from './utils/sound';
+import { apiUrl } from './config/appMeta';
 import {
   buildIstanbulClock,
   createDemoFinbertItem,
   createInitialDemoLogs,
   createInitialDemoPortfolio,
+  createInitialDemoPrices,
   DEMO_NEWS_POOL,
   generateDemoAnalysis,
   generateDemoDecision,
@@ -31,6 +34,7 @@ import type {
   FinbertNewsItem,
   FloorStyle,
   FurnitureKind,
+  MarketPriceItem,
   OfficeAction,
   OfficeDialogMessage,
   OfficeLayout,
@@ -45,6 +49,11 @@ export const App: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<OfficeEngine | null>(null);
 
+  // Unified view switch: 'finance' (KocFin Web Portal) <-> 'pixel' (Full-Screen 2D AI Trading Floor)
+  const [activeView, setActiveView] = useState<'finance' | 'pixel'>('finance');
+  const [pendingFocusAgentId, setPendingFocusAgentId] = useState<AgentId | null>(null);
+  const [reconnectTick, setReconnectTick] = useState(0);
+
   // Core UI state
   const [isDarkTheme, setIsDarkTheme] = useState(true);
   const [isDemoMode, setIsDemoMode] = useState(false);
@@ -55,22 +64,23 @@ export const App: React.FC = () => {
   const [currentModel, setCurrentModel] = useState('nvidia/nemotron-3.5-lightning-30b-a3b');
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
 
-  // Agents, Logs, Portfolio, News
+  // Shared live financial & agent state (synchronized across Finance Portal & Pixel-Art Office!)
   const [selectedAgent, setSelectedAgent] = useState<AgentInfo | null>(null);
-  const [agentPills, setAgentPills] = useState<Array<{ id: string; name: string; role: string; accent: string }>>([]);
+  const [agentsSnapshot, setAgentsSnapshot] = useState<AgentInfo[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
-  const [portfolio, setPortfolio] = useState<PortfolioData | null>(null);
-  const portfolioRef = useRef<PortfolioData | null>(null);
+  const [portfolio, setPortfolio] = useState<PortfolioData | null>(() => createInitialDemoPortfolio());
+  const portfolioRef = useRef<PortfolioData | null>(portfolio);
+  const [prices, setPrices] = useState<Record<string, MarketPriceItem>>(() => createInitialDemoPrices());
   const [newsFeed, setNewsFeed] = useState<FinbertNewsItem[]>([]);
   const [portfolioBeta, setPortfolioBeta] = useState<number>(1.08);
 
   // Phase 1: Camera state
   const [camera, setCamera] = useState<CameraSnapshot>({ zoom: 2, panX: 0, panY: 0, followAgentId: null });
 
-  // Phase 2: RPG Dialog Bar state
+  // Phase 2: RPG Dialog Bar
   const [activeDialog, setActiveDialog] = useState<OfficeDialogMessage | null>(null);
 
-  // Phase 3A: Character Customizer modal
+  // Phase 3A: Character Customizer
   const [isCharModalOpen, setIsCharModalOpen] = useState(false);
   const [characterProfiles, setCharacterProfiles] = useState<CharacterProfileConfig[]>([]);
 
@@ -90,19 +100,12 @@ export const App: React.FC = () => {
     portfolioRef.current = portfolio;
   }, [portfolio]);
 
-  const syncAgentPillsFromEngine = useCallback(() => {
+  const syncAgentsFromEngine = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
-    const pills: Array<{ id: string; name: string; role: string; accent: string }> = [];
-    engine.agents.forEach((ag) => {
-      pills.push({
-        id: ag.id,
-        name: ag.name,
-        role: ag.market,
-        accent: ag.appearance?.accentColor || '#38bdf8',
-      });
-    });
-    setAgentPills(pills);
+    const list: AgentInfo[] = [];
+    engine.agents.forEach((ag) => list.push({ ...ag }));
+    setAgentsSnapshot(list);
     setCharacterProfiles(engine.getCharacterProfiles());
   }, []);
 
@@ -134,14 +137,14 @@ export const App: React.FC = () => {
     engineRef.current?.setDarkTheme(isDarkTheme);
   }, [isDarkTheme]);
 
-  // Portfolio sync
+  // Portfolio sync into OfficeEngine
   useEffect(() => {
     if (engineRef.current && portfolio) {
       engineRef.current.setPortfolioData(portfolio);
     }
   }, [portfolio]);
 
-  // Dialog auto-expire timer
+  // Dialog auto-expire
   useEffect(() => {
     if (!activeDialog) return;
     const ms = Math.max(1200, activeDialog.expiresAt - Date.now());
@@ -149,7 +152,7 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [activeDialog]);
 
-  // Initialize Canvas Engine + ResizeObserver
+  // Keep OfficeEngine alive across view switches so agents keep working in the background!
   useEffect(() => {
     if (!canvasRef.current) return;
 
@@ -172,7 +175,7 @@ export const App: React.FC = () => {
 
     engineRef.current = engine;
 
-    // Load locally persisted layout & characters first (overridden by backend if online)
+    // Load locally persisted layout & characters
     try {
       const savedLayout = localStorage.getItem(LAYOUT_STORAGE_KEY);
       if (savedLayout) {
@@ -190,32 +193,61 @@ export const App: React.FC = () => {
         }
       }
     } catch {
-      // ignore corrupted localStorage
+      // ignore
     }
 
-    syncAgentPillsFromEngine();
-
-    const updateViewport = () => {
-      if (!stageRef.current || !engineRef.current) return;
-      const w = Math.max(640, Math.min(1600, Math.floor(stageRef.current.clientWidth)));
-      const h = Math.max(360, Math.min(720, Math.round(w * (20 / 44))));
-      engineRef.current.resizeViewport(w, h);
-    };
-
-    updateViewport();
-    engine.fitCamera();
+    syncAgentsFromEngine();
     engine.start();
 
-    const ro = new ResizeObserver(() => updateViewport());
-    if (stageRef.current) ro.observe(stageRef.current);
-
     return () => {
-      ro.disconnect();
       engine.stop();
     };
-  }, [syncAgentPillsFromEngine]);
+  }, [syncAgentsFromEngine]);
 
-  // Connect to FastAPI backend OR seamlessly activate Browser Demo Simulator (GitHub Pages)
+  // Responsive full-screen portrait & landscape canvas sizing whenever pixel view is visible or screen rotates
+  useEffect(() => {
+    if (activeView !== 'pixel') return;
+
+    const updateViewport = (refit = false) => {
+      const stage = stageRef.current;
+      const engine = engineRef.current;
+      if (!stage || !engine) return;
+      const w = Math.max(320, Math.floor(stage.clientWidth));
+      const h = Math.max(240, Math.floor(stage.clientHeight));
+      engine.resizeViewport(w, h);
+      if (refit) {
+        engine.fitCamera();
+      }
+    };
+
+    // Wait 1 frame so DOM layout settles after switching to full-screen pixel view
+    const raf = requestAnimationFrame(() => {
+      updateViewport(true);
+      if (pendingFocusAgentId && engineRef.current) {
+        engineRef.current.selectedAgentId = pendingFocusAgentId;
+        engineRef.current.followAgent(pendingFocusAgentId);
+        const ag = engineRef.current.agents.get(pendingFocusAgentId) || null;
+        setSelectedAgent(ag ? { ...ag } : null);
+        setPendingFocusAgentId(null);
+      }
+    });
+
+    const onOrientOrResize = () => {
+      window.setTimeout(() => updateViewport(!engineRef.current?.camera.followAgentId), 120);
+    };
+
+    const ro = new ResizeObserver(() => updateViewport(false));
+    if (stageRef.current) ro.observe(stageRef.current);
+    window.addEventListener('orientationchange', onOrientOrResize);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      window.removeEventListener('orientationchange', onOrientOrResize);
+    };
+  }, [activeView, pendingFocusAgentId]);
+
+  // Connect to FastAPI backend OR seamlessly activate built-in Live Demo Simulator
   useEffect(() => {
     let eventSource: EventSource | null = null;
     let demoClockInterval: number | null = null;
@@ -227,27 +259,28 @@ export const App: React.FC = () => {
       setIsDemoMode(true);
       const initClock = buildIstanbulClock(simTimeRef.current.isSim, simTimeRef.current.hour, simTimeRef.current.min);
       const initPortfolio = createInitialDemoPortfolio();
+      const initPrices = createInitialDemoPrices();
       setClockSchedule(initClock);
       setPortfolio(initPortfolio);
+      setPrices(initPrices);
       setLogs(createInitialDemoLogs());
       engineRef.current?.setClockSchedule(initClock);
       engineRef.current?.setPortfolioData(initPortfolio);
+      syncAgentsFromEngine();
 
-      // Seed initial news feed
       setNewsFeed(
-        DEMO_NEWS_POOL.slice(0, 3).map(n =>
+        DEMO_NEWS_POOL.slice(0, 4).map(n =>
           createDemoFinbertItem(n.headline, n.market, n.target, n.sentiment, n.score, n.headlineEn)
         )
       );
 
-      // Tick Istanbul wall clock every 2s
       demoClockInterval = window.setInterval(() => {
         const c = buildIstanbulClock(simTimeRef.current.isSim, simTimeRef.current.hour, simTimeRef.current.min);
         setClockSchedule(c);
         engineRef.current?.setClockSchedule(c);
-      }, 2000);
+        syncAgentsFromEngine();
+      }, 2500);
 
-      // Autonomous office activity every 10s
       demoEventInterval = window.setInterval(() => {
         const engine = engineRef.current;
         if (!engine) return;
@@ -256,6 +289,23 @@ export const App: React.FC = () => {
           if (ag.shiftStatus !== 'OUT_OF_OFFICE' && ag.state !== 'OFFLINE') activeIds.push(ag.id);
         });
         if (activeIds.length === 0) return;
+
+        // Subtle live market micro-ticks for ticker & markets tab
+        setPrices(prev => {
+          const next = { ...prev };
+          const keys = Object.keys(next);
+          const pick = keys[Math.floor(Math.random() * keys.length)];
+          if (pick && next[pick]) {
+            const deltaPct = (Math.random() - 0.48) * 0.25;
+            const newPrice = Number((next[pick].price * (1 + deltaPct / 100)).toFixed(next[pick].price < 10 ? 4 : 2));
+            next[pick] = {
+              ...next[pick],
+              price: newPrice,
+              change_pct: Number((next[pick].change_pct + deltaPct).toFixed(2)),
+            };
+          }
+          return next;
+        });
 
         const roll = Math.random();
         const ts = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -266,6 +316,16 @@ export const App: React.FC = () => {
           const fb = createDemoFinbertItem(item.headline, item.market, target, item.sentiment, item.score, item.headlineEn);
           setNewsFeed(prev => [fb, ...prev.slice(0, 39)]);
           engine.triggerNewsDelivery(target, item.headline);
+          const ag = engine.agents.get(target);
+          if (ag) {
+            ag.thoughts = {
+              current_focus: `Müjde'nin FinBERT bülteni: ${item.headline.slice(0, 48)}`,
+              active_action: `Haber (${item.sentiment}) fiyat etkisi hesaplanıyor.`,
+              market_sentiment: item.sentiment === 'positive' ? 'POZİTİF' : item.sentiment === 'negative' ? 'TEMKİNLİ' : 'NÖTR',
+              internal_monologue: 'Bu gelişmeyi portföy pozisyonlarına yansıtacağım.',
+              recent_activities: [item.headline],
+            };
+          }
           setLogs(prev => [
             { id: `d-news-${Date.now()}`, timestamp: ts, agent_id: 'mujde', agent_name: 'Müjde', category: 'SICAK HABER', message: `${target.toUpperCase()} masasına ulaştırıldı: ${item.headline}` },
             ...prev.slice(0, 99),
@@ -275,6 +335,15 @@ export const App: React.FC = () => {
           const chosen = analysts.length > 0 ? analysts[Math.floor(Math.random() * analysts.length)] : activeIds[0];
           const ag = engine.agents.get(chosen);
           const sim = generateDemoAnalysis(chosen);
+          if (ag) {
+            ag.thoughts = {
+              current_focus: sim.analysis.slice(0, 65),
+              active_action: 'Volkan ile portföy değerlendirmesi yapılıyor.',
+              market_sentiment: 'ANALİZ TAMAM',
+              internal_monologue: 'Güncel raporumu baş portföy yöneticisine sunuyorum.',
+              recent_activities: [sim.analysis.slice(0, 80)],
+            };
+          }
           if (chosen !== 'volkan' && activeIds.includes('volkan')) {
             engine.triggerAgentVisit(chosen, 'volkan', sim.office_action.gist, 'analysis', 4.5);
           } else {
@@ -284,7 +353,7 @@ export const App: React.FC = () => {
             { id: `d-an-${Date.now()}`, timestamp: ts, agent_id: chosen, agent_name: ag?.name || chosen, category: 'ANALİZ', message: sim.analysis },
             ...prev.slice(0, 99),
           ]);
-        } else if (roll < 0.82 && portfolioRef.current) {
+        } else if (roll < 0.84 && portfolioRef.current) {
           const dec = generateDemoDecision(portfolioRef.current);
           setPortfolio(dec.portfolio);
           engine.showVolkanDecision(dec.badge);
@@ -298,14 +367,21 @@ export const App: React.FC = () => {
           if (Math.random() < 0.5) engine.triggerArcadePlay(chosen);
           else engine.triggerCoffeeBreak(chosen);
         }
-      }, 10000);
+        syncAgentsFromEngine();
+      }, 9500);
     };
 
     const connectBackend = async () => {
+      const statusEndpoint = apiUrl('/api/status');
+      if (!statusEndpoint) {
+        startBrowserDemoMode();
+        return;
+      }
+
       try {
         const controller = new AbortController();
-        const timeout = window.setTimeout(() => controller.abort(), 2200);
-        const statusRes = await fetch('/api/status', { signal: controller.signal });
+        const timeout = window.setTimeout(() => controller.abort(), 2400);
+        const statusRes = await fetch(statusEndpoint, { signal: controller.signal });
         window.clearTimeout(timeout);
         if (!statusRes.ok) throw new Error('Backend unavailable');
         const contentType = statusRes.headers.get('content-type') || '';
@@ -319,16 +395,16 @@ export const App: React.FC = () => {
         setCurrentModel(statusData.model);
         setClockSchedule(statusData.clock);
         setIsSimulatedTime(statusData.is_simulated_clock);
+        if (statusData.prices) setPrices(statusData.prices);
         if (statusData.clock) engineRef.current?.setClockSchedule(statusData.clock);
 
-        // Fetch backend portfolio, logs, news, beta, layout, characters in parallel
         const [portRes, logsRes, newsRes, betaRes, layoutRes, charsRes] = await Promise.allSettled([
-          fetch('/api/portfolio').then(r => r.json()),
-          fetch('/api/logs').then(r => r.json()),
-          fetch('/api/news/feed').then(r => r.json()),
-          fetch('/api/portfolio/beta').then(r => r.json()),
-          fetch('/api/layout').then(r => (r.ok ? r.json() : null)),
-          fetch('/api/characters').then(r => (r.ok ? r.json() : null)),
+          fetch(apiUrl('/api/portfolio')).then(r => r.json()),
+          fetch(apiUrl('/api/logs')).then(r => r.json()),
+          fetch(apiUrl('/api/news/feed')).then(r => r.json()),
+          fetch(apiUrl('/api/portfolio/beta')).then(r => r.json()),
+          fetch(apiUrl('/api/layout')).then(r => (r.ok ? r.json() : null)),
+          fetch(apiUrl('/api/characters')).then(r => (r.ok ? r.json() : null)),
         ]);
 
         if (portRes.status === 'fulfilled' && portRes.value) setPortfolio(portRes.value);
@@ -341,11 +417,10 @@ export const App: React.FC = () => {
         }
         if (charsRes.status === 'fulfilled' && Array.isArray(charsRes.value?.profiles) && charsRes.value.profiles.length > 0) {
           engineRef.current?.applyCharacterProfiles(charsRes.value.profiles);
-          syncAgentPillsFromEngine();
         }
+        syncAgentsFromEngine();
 
-        // SSE stream
-        eventSource = new EventSource('/api/events');
+        eventSource = new EventSource(apiUrl('/api/events'));
         eventSource.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
@@ -357,6 +432,7 @@ export const App: React.FC = () => {
                 const ag = engine.agents.get(aid);
                 if (ag) ag.thoughts = t as any;
               }
+              syncAgentsFromEngine();
               setSelectedAgent(prev => {
                 if (!prev) return null;
                 const updated = engine.agents.get(prev.id);
@@ -368,6 +444,7 @@ export const App: React.FC = () => {
               setClockSchedule(data.clock);
               setIsConfigured(data.is_configured);
               if (data.portfolio) setPortfolio(data.portfolio);
+              if (data.prices) setPrices(data.prices);
               if (data.logs) setLogs(data.logs);
               if (engine && data.clock) engine.setClockSchedule(data.clock);
               if (data.thoughts) updateThoughts(data.thoughts);
@@ -408,11 +485,8 @@ export const App: React.FC = () => {
               engine?.triggerArcadePlay(data.agent_id);
               if (data.thoughts) updateThoughts(data.thoughts);
             } else if (data.type === 'ANALYSIS_UPDATE') {
-              if (data.office_action) {
-                executeOfficeAction(data.office_action);
-              } else {
-                engine?.showSpeechBubble(data.agent_id, data.bubble, 'analysis', 5000);
-              }
+              if (data.office_action) executeOfficeAction(data.office_action);
+              else engine?.showSpeechBubble(data.agent_id, data.bubble, 'analysis', 5000);
               if (data.thoughts) updateThoughts(data.thoughts);
               setLogs(prev => [
                 {
@@ -461,17 +535,23 @@ export const App: React.FC = () => {
       if (demoClockInterval !== null) window.clearInterval(demoClockInterval);
       if (demoEventInterval !== null) window.clearInterval(demoEventInterval);
     };
-  }, [executeOfficeAction, syncAgentPillsFromEngine]);
+  }, [executeOfficeAction, syncAgentsFromEngine, reconnectTick]);
 
-  // --- Handlers ---
+  // --- Shared Handlers ---
+
+  const handleWatchAgents = (focusAgentId?: AgentId) => {
+    if (focusAgentId) setPendingFocusAgentId(focusAgentId);
+    setActiveView('pixel');
+  };
 
   const handleSaveApiKey = async (key: string, model: string): Promise<boolean> => {
-    if (isDemoMode) {
-      alert('Tarayıcı demo modunda API anahtarı sunucuya gönderilmez. Kendi sunucunuzda çalıştırarak canlı NVIDIA NIM bağlayabilirsiniz.');
+    const endpoint = apiUrl('/api/settings');
+    if (isDemoMode || !endpoint) {
+      alert('Tarayıcı/APK yerleşik demo modunda API anahtarı sunucuya gönderilmez. Kendi KocFin sunucunuzu Ayarlar ekranından bağlayabilirsiniz.');
       return false;
     }
     try {
-      const res = await fetch('/api/settings', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ api_key: key, model }),
@@ -494,15 +574,17 @@ export const App: React.FC = () => {
     };
     setIsSimulatedTime(isSim);
 
-    if (isDemoMode) {
+    const endpoint = apiUrl('/api/clock');
+    if (isDemoMode || !endpoint) {
       const c = buildIstanbulClock(isSim, simTimeRef.current.hour, simTimeRef.current.min);
       setClockSchedule(c);
       engineRef.current?.setClockSchedule(c);
+      syncAgentsFromEngine();
       return;
     }
 
     try {
-      const res = await fetch('/api/clock', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_simulated: isSim, simulated_hour: hour, simulated_minute: minute }),
@@ -511,6 +593,7 @@ export const App: React.FC = () => {
       if (data.clock) {
         setClockSchedule(data.clock);
         engineRef.current?.setClockSchedule(data.clock);
+        syncAgentsFromEngine();
       }
     } catch (e) {
       console.error('Clock update error:', e);
@@ -530,7 +613,8 @@ export const App: React.FC = () => {
     const targetAgent = market === 'bist' ? 'cengiz' : market === 'nasdaq' ? 'asuman' : market === 'emtia' ? 'demir' : 'dogan';
     engineRef.current?.triggerNewsDelivery(targetAgent, headline);
 
-    if (isDemoMode) {
+    const endpoint = apiUrl('/api/news/dispatch');
+    if (isDemoMode || !endpoint) {
       const sent = impact === 'negatif' ? 'negative' : impact === 'pozitif' ? 'positive' : 'neutral';
       const fb = createDemoFinbertItem(headline, market, targetAgent, sent, 0.89);
       setNewsFeed(prev => [fb, ...prev.slice(0, 39)]);
@@ -542,7 +626,7 @@ export const App: React.FC = () => {
     }
 
     try {
-      await fetch('/api/news/dispatch', {
+      await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ headline, target_market: market, impact }),
@@ -558,24 +642,22 @@ export const App: React.FC = () => {
   };
 
   const handleRunAgentAnalysis = async (agentId: string, symbol?: string, prompt?: string) => {
-    if (isDemoMode) {
+    const endpoint = apiUrl('/api/analyze');
+    if (isDemoMode || !endpoint) {
       const sim = generateDemoAnalysis(agentId, symbol, prompt);
       executeOfficeAction(sim.office_action);
       return sim;
     }
 
     try {
-      const res = await fetch('/api/analyze', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agent_id: agentId, symbol, custom_prompt: prompt }),
       });
       const data = await res.json();
-      if (data.office_action) {
-        executeOfficeAction(data.office_action);
-      } else {
-        engineRef.current?.showSpeechBubble(agentId, `Analiz Bitti: ${data.analysis?.slice(0, 32)}...`, 'analysis', 5000);
-      }
+      if (data.office_action) executeOfficeAction(data.office_action);
+      else engineRef.current?.showSpeechBubble(agentId, `Analiz Bitti: ${data.analysis?.slice(0, 32)}...`, 'analysis', 5000);
       return data;
     } catch {
       const sim = generateDemoAnalysis(agentId, symbol, prompt);
@@ -584,17 +666,17 @@ export const App: React.FC = () => {
     }
   };
 
-  // Phase 3A: Save customized character profiles
   const handleSaveCharacters = async (profiles: CharacterProfileConfig[]) => {
     engineRef.current?.applyCharacterProfiles(profiles);
-    syncAgentPillsFromEngine();
+    syncAgentsFromEngine();
     try {
       localStorage.setItem(CHARS_STORAGE_KEY, JSON.stringify(profiles));
     } catch {
-      // ignore quota error
+      // ignore
     }
-    if (!isDemoMode) {
-      fetch('/api/characters', {
+    const endpoint = apiUrl('/api/characters');
+    if (!isDemoMode && endpoint) {
+      fetch(endpoint, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ profiles }),
@@ -604,13 +686,13 @@ export const App: React.FC = () => {
 
   const handleResetCharacters = async () => {
     localStorage.removeItem(CHARS_STORAGE_KEY);
-    if (!isDemoMode) {
-      await fetch('/api/characters/reset', { method: 'POST' }).catch(() => {});
+    const endpoint = apiUrl('/api/characters/reset');
+    if (!isDemoMode && endpoint) {
+      await fetch(endpoint, { method: 'POST' }).catch(() => {});
     }
     window.location.reload();
   };
 
-  // Phase 4: Layout Editor handlers
   const handleToggleEditor = () => {
     const next = !isEditorOpen;
     setIsEditorOpen(next);
@@ -638,8 +720,9 @@ export const App: React.FC = () => {
     } catch {
       // ignore
     }
-    if (!isDemoMode) {
-      await fetch('/api/layout', {
+    const endpoint = apiUrl('/api/layout');
+    if (!isDemoMode && endpoint) {
+      await fetch(endpoint, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(officeLayout),
@@ -662,8 +745,9 @@ export const App: React.FC = () => {
     setOfficeLayout(def);
     engineRef.current?.setLayout(def);
     localStorage.removeItem(LAYOUT_STORAGE_KEY);
-    if (!isDemoMode) {
-      await fetch('/api/layout/reset', { method: 'POST' }).catch(() => {});
+    const endpoint = apiUrl('/api/layout/reset');
+    if (!isDemoMode && endpoint) {
+      await fetch(endpoint, { method: 'POST' }).catch(() => {});
     }
   };
 
@@ -674,157 +758,216 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className={`min-h-screen ${isDarkTheme ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'} flex flex-col relative overflow-hidden select-none transition-colors duration-200`}>
-      <Header
-        clockSchedule={clockSchedule}
-        isSimulatedTime={isSimulatedTime}
-        isConfigured={isConfigured}
-        isDemoMode={isDemoMode}
-        isDarkTheme={isDarkTheme}
-        isEditorOpen={isEditorOpen}
-        sfxEnabled={sfxEnabled}
-        radioEnabled={radioEnabled}
-        onToggleTheme={() => setIsDarkTheme(prev => !prev)}
-        onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
-        onToggleTimeSimulation={handleToggleTimeSimulation}
-        onTriggerArcade={handleTriggerArcade}
-        onDispatchQuickNews={handleDispatchQuickNews}
-        onTriggerHuddle={() => engineRef.current?.triggerTeamHuddle('Volkan tüm analistleri strateji toplantısına çağırdı!')}
-        onToggleEditor={handleToggleEditor}
-        onOpenCharacters={() => {
-          syncAgentPillsFromEngine();
-          setIsCharModalOpen(true);
-        }}
-        onToggleSfx={() => {
-          const next = !sfxEnabled;
-          setSfxEnabled(next);
-          soundEngine.setSfxEnabled(next);
-        }}
-        onToggleRadio={() => {
-          const next = !radioEnabled;
-          setRadioEnabled(next);
-          soundEngine.setRadioEnabled(next);
-        }}
-      />
+    <div className={`min-h-screen ${isDarkTheme ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'} relative`}>
+      {/* 1. Primary KocFin Web Finance Portal (managed by the 6 AI agents in real time!) */}
+      <div className={activeView === 'finance' ? 'block' : 'hidden'}>
+        <FinancePortal
+          portfolio={portfolio}
+          prices={prices}
+          agents={agentsSnapshot}
+          logs={logs}
+          newsFeed={newsFeed}
+          clockSchedule={clockSchedule}
+          isDarkTheme={isDarkTheme}
+          isConfigured={isConfigured}
+          isDemoMode={isDemoMode}
+          sfxEnabled={sfxEnabled}
+          radioEnabled={radioEnabled}
+          onWatchAgents={handleWatchAgents}
+          onRunAnalysis={handleRunAgentAnalysis}
+          onDispatchNews={handleDispatchNews}
+          onToggleTheme={() => setIsDarkTheme(prev => !prev)}
+          onToggleSfx={() => {
+            const next = !sfxEnabled;
+            setSfxEnabled(next);
+            soundEngine.setSfxEnabled(next);
+          }}
+          onToggleRadio={() => {
+            const next = !radioEnabled;
+            setRadioEnabled(next);
+            soundEngine.setRadioEnabled(next);
+          }}
+          onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+          onServerUrlSaved={() => setReconnectTick(t => t + 1)}
+        />
+      </div>
 
-      {/* Main Interactive Stage */}
-      <main className="flex-1 flex flex-col items-center justify-center p-2 pb-24 relative w-full">
-        <div
-          ref={stageRef}
-          className={`relative rounded-2xl overflow-hidden border-2 ${isDarkTheme ? 'border-slate-800 shadow-2xl bg-slate-900' : 'border-slate-300 shadow-xl bg-slate-200'} group w-full max-w-[1600px]`}
-        >
-          <canvas ref={canvasRef} className="pixel-canvas block w-full h-auto" />
+      {/* 2. Full-Screen 2D Pixel-Art Trading Floor (Portrait & Landscape Fullscreen + Pan/Follow) */}
+      <div
+        className={
+          activeView === 'pixel'
+            ? 'fixed inset-0 z-40 flex flex-col h-[100dvh] w-screen overflow-hidden select-none bg-slate-950'
+            : 'fixed -left-[9999px] top-0 w-[800px] h-[400px] opacity-0 pointer-events-none'
+        }
+      >
+        <Header
+          clockSchedule={clockSchedule}
+          isSimulatedTime={isSimulatedTime}
+          isConfigured={isConfigured}
+          isDemoMode={isDemoMode}
+          isDarkTheme={isDarkTheme}
+          isEditorOpen={isEditorOpen}
+          sfxEnabled={sfxEnabled}
+          radioEnabled={radioEnabled}
+          onBackToFinance={() => {
+            setIsEditorOpen(false);
+            engineRef.current?.setEditorMode(false);
+            setSelectedAgent(null);
+            setActiveView('finance');
+          }}
+          onToggleTheme={() => setIsDarkTheme(prev => !prev)}
+          onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
+          onToggleTimeSimulation={handleToggleTimeSimulation}
+          onTriggerArcade={handleTriggerArcade}
+          onDispatchQuickNews={handleDispatchQuickNews}
+          onTriggerHuddle={() => engineRef.current?.triggerTeamHuddle('Volkan tüm analistleri strateji toplantısına çağırdı!')}
+          onToggleEditor={handleToggleEditor}
+          onOpenCharacters={() => {
+            syncAgentsFromEngine();
+            setIsCharModalOpen(true);
+          }}
+          onToggleSfx={() => {
+            const next = !sfxEnabled;
+            setSfxEnabled(next);
+            soundEngine.setSfxEnabled(next);
+          }}
+          onToggleRadio={() => {
+            const next = !radioEnabled;
+            setRadioEnabled(next);
+            soundEngine.setRadioEnabled(next);
+          }}
+        />
 
-          {/* Phase 1: Zoom & Camera Follow Controls */}
-          <ZoomControls
-            camera={camera}
-            selectedAgentName={selectedAgent?.name || null}
-            onZoomIn={() => engineRef.current?.setZoom(camera.zoom + 0.5)}
-            onZoomOut={() => engineRef.current?.setZoom(camera.zoom - 0.5)}
-            onFit={() => engineRef.current?.fitCamera()}
-            onToggleFollow={() => {
-              if (!engineRef.current) return;
-              if (camera.followAgentId) engineRef.current.followAgent(null);
-              else if (selectedAgent) engineRef.current.followAgent(selectedAgent.id);
-            }}
-          />
+        {/* Fullscreen Canvas Stage (fills 100% height in both Portrait & Landscape!) */}
+        <main className="flex-1 relative w-full h-full min-h-0 overflow-hidden">
+          <div ref={stageRef} className="relative w-full h-full bg-slate-950 overflow-hidden">
+            <canvas ref={canvasRef} className="pixel-canvas block w-full h-full" />
 
-          {/* Phase 4: Visual Office Layout Editor Toolbar */}
-          <LayoutEditorToolbar
-            isOpen={isEditorOpen}
-            tool={editorTool}
-            furnitureKind={editorFurnitureKind}
-            floorStyle={editorFloorStyle}
-            canUndo={layoutHistory.length > 0}
-            layout={officeLayout}
-            onSelectTool={handleSelectEditorTool}
-            onUndo={handleUndoLayout}
-            onReset={handleResetLayout}
-            onSave={handleSaveLayout}
-            onImport={handleImportLayout}
-            onClose={() => {
-              setIsEditorOpen(false);
-              engineRef.current?.setEditorMode(false);
-            }}
-          />
+            {/* Zoom & Camera Follow Controls */}
+            <ZoomControls
+              camera={camera}
+              selectedAgentName={selectedAgent?.name || null}
+              onZoomIn={() => engineRef.current?.setZoom(camera.zoom + 0.5)}
+              onZoomOut={() => engineRef.current?.setZoom(camera.zoom - 0.5)}
+              onFit={() => engineRef.current?.fitCamera()}
+              onToggleFollow={() => {
+                if (!engineRef.current) return;
+                if (camera.followAgentId) engineRef.current.followAgent(null);
+                else if (selectedAgent) engineRef.current.followAgent(selectedAgent.id);
+              }}
+            />
 
-          {/* Phase 2: RPG Dialog Bar */}
-          <OfficeDialogBar dialog={activeDialog} onClose={() => setActiveDialog(null)} />
+            {/* Visual Office Layout Editor Toolbar */}
+            <LayoutEditorToolbar
+              isOpen={isEditorOpen}
+              tool={editorTool}
+              furnitureKind={editorFurnitureKind}
+              floorStyle={editorFloorStyle}
+              canUndo={layoutHistory.length > 0}
+              layout={officeLayout}
+              onSelectTool={handleSelectEditorTool}
+              onUndo={handleUndoLayout}
+              onReset={handleResetLayout}
+              onSave={handleSaveLayout}
+              onImport={handleImportLayout}
+              onClose={() => {
+                setIsEditorOpen(false);
+                engineRef.current?.setEditorMode(false);
+              }}
+            />
 
-          {/* Quick Agent Selector Pills */}
-          <div className="absolute bottom-2 left-2 right-2 flex items-center justify-center gap-1.5 flex-wrap pointer-events-auto">
-            {agentPills.map(agent => (
-              <button
-                key={agent.id}
-                onClick={() => {
-                  if (engineRef.current) {
-                    engineRef.current.selectedAgentId = agent.id;
-                    const ag = engineRef.current.agents.get(agent.id) || null;
-                    setSelectedAgent(ag ? { ...ag } : null);
-                  }
-                }}
-                style={{ borderColor: `${agent.accent}88` }}
-                className="px-2.5 py-1 rounded-xl border bg-slate-950/80 text-slate-100 text-[11px] font-semibold backdrop-blur-md transition-all hover:scale-105 shadow-md flex items-center gap-1.5"
-              >
-                <span className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: agent.accent }} />
-                <span>{agent.name}</span>
-                <span className="opacity-70 text-[9px] font-mono">[{agent.role}]</span>
-              </button>
-            ))}
+            {/* RPG Dialog Bar */}
+            <OfficeDialogBar dialog={activeDialog} onClose={() => setActiveDialog(null)} />
+
+            {/* Compact Scrollable Agent Pills (tap any agent -> follow camera + open info!) */}
+            <div className="absolute bottom-2 left-2 right-2 z-20 flex items-center justify-start sm:justify-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pointer-events-auto">
+              {agentsSnapshot.map(agent => {
+                const accent = agent.appearance?.accentColor || '#38bdf8';
+                const isFollowed = camera.followAgentId === agent.id;
+                return (
+                  <button
+                    key={agent.id}
+                    onClick={() => {
+                      if (engineRef.current) {
+                        engineRef.current.selectedAgentId = agent.id;
+                        engineRef.current.followAgent(agent.id);
+                        const ag = engineRef.current.agents.get(agent.id) || null;
+                        setSelectedAgent(ag ? { ...ag } : null);
+                      }
+                    }}
+                    style={{ borderColor: isFollowed ? '#10b981' : `${accent}88` }}
+                    className={`px-2.5 py-1 rounded-xl border text-[11px] font-semibold backdrop-blur-md transition-all shadow-md flex items-center gap-1.5 shrink-0 ${
+                      isFollowed ? 'bg-emerald-950/90 text-emerald-200 ring-1 ring-emerald-400' : 'bg-slate-950/85 text-slate-100'
+                    }`}
+                  >
+                    <span className="w-2 h-2 rounded-full animate-pulse" style={{ backgroundColor: accent }} />
+                    <span>{agent.name}</span>
+                    <span className="opacity-70 text-[9px] font-mono hidden sm:inline">[{agent.market}]</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
 
-      <PortfolioSummary
-        portfolio={portfolio}
-        onSelectAgent={(agentId) => {
-          if (engineRef.current) {
-            engineRef.current.selectedAgentId = agentId;
-            const ag = engineRef.current.agents.get(agentId) || null;
-            setSelectedAgent(ag ? { ...ag } : null);
-          }
-        }}
-      />
+        {/* Pixel-Art Mode Overlays */}
+        {activeView === 'pixel' && (
+          <>
+            <PortfolioSummary
+              portfolio={portfolio}
+              onSelectAgent={(agentId) => {
+                if (engineRef.current) {
+                  engineRef.current.selectedAgentId = agentId;
+                  engineRef.current.followAgent(agentId);
+                  const ag = engineRef.current.agents.get(agentId) || null;
+                  setSelectedAgent(ag ? { ...ag } : null);
+                }
+              }}
+            />
 
-      <AgentDrawer
-        agent={selectedAgent}
-        newsFeed={newsFeed}
-        portfolioBeta={portfolioBeta}
-        isDemoMode={isDemoMode}
-        onClose={() => {
-          setSelectedAgent(null);
-          if (engineRef.current) {
-            engineRef.current.selectedAgentId = null;
-            engineRef.current.followAgent(null);
-          }
-        }}
-        onAnalyze={handleRunAgentAnalysis}
-        onSendArcade={(agentId) => engineRef.current?.triggerArcadePlay(agentId)}
-        onSendCoffee={(agentId) => engineRef.current?.triggerCoffeeBreak(agentId)}
-        onVisitVolkan={(agentId) => {
-          const ag = engineRef.current?.agents.get(agentId);
-          engineRef.current?.triggerAgentVisit(
-            agentId,
-            'volkan',
-            `${ag?.name || agentId}: ${ag?.market || 'Piyasa'} güncel teknik değerlendirmesini sunuyorum!`,
-            'analysis',
-            4.8
-          );
-        }}
-      />
+            <AgentDrawer
+              agent={selectedAgent}
+              newsFeed={newsFeed}
+              portfolioBeta={portfolioBeta}
+              isDemoMode={isDemoMode}
+              onClose={() => {
+                setSelectedAgent(null);
+                if (engineRef.current) {
+                  engineRef.current.selectedAgentId = null;
+                }
+              }}
+              onAnalyze={handleRunAgentAnalysis}
+              onSendArcade={(agentId) => engineRef.current?.triggerArcadePlay(agentId)}
+              onSendCoffee={(agentId) => engineRef.current?.triggerCoffeeBreak(agentId)}
+              onVisitVolkan={(agentId) => {
+                const ag = engineRef.current?.agents.get(agentId);
+                engineRef.current?.triggerAgentVisit(
+                  agentId,
+                  'volkan',
+                  `${ag?.name || agentId}: ${ag?.market || 'Piyasa'} güncel teknik değerlendirmesini sunuyorum!`,
+                  'analysis',
+                  4.8
+                );
+              }}
+            />
 
-      <LogStream
-        logs={logs}
-        onDispatchNews={handleDispatchNews}
-        onSelectAgent={(agentId) => {
-          if (engineRef.current) {
-            engineRef.current.selectedAgentId = agentId;
-            const ag = engineRef.current.agents.get(agentId) || null;
-            setSelectedAgent(ag ? { ...ag } : null);
-          }
-        }}
-      />
+            <LogStream
+              logs={logs}
+              onDispatchNews={handleDispatchNews}
+              onSelectAgent={(agentId) => {
+                if (engineRef.current) {
+                  engineRef.current.selectedAgentId = agentId;
+                  engineRef.current.followAgent(agentId);
+                  const ag = engineRef.current.agents.get(agentId) || null;
+                  setSelectedAgent(ag ? { ...ag } : null);
+                }
+              }}
+            />
+          </>
+        )}
+      </div>
 
+      {/* Shared Modals */}
       <ApiKeyModal
         isOpen={isApiKeyModalOpen}
         onClose={() => setIsApiKeyModalOpen(false)}

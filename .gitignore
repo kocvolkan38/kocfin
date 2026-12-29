@@ -1,9 +1,19 @@
-# Secrets & environment files (NEVER commit API keys)
+# Secrets & environment files (NEVER commit API keys or signing keystores)
 .env
 .env.*
 **/.env
 **/.env.*
 !backend/.env.example
+*.jks
+*.keystore
+
+# Android build artifacts
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/local.properties
+frontend/android/capacitor-cordova-android-plugins/build/
+*.apk
 
 # Python
 __pycache__/

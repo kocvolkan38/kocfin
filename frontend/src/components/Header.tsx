@@ -15,7 +15,8 @@ import {
   Users,
   Volume2,
   VolumeX,
-  Radio
+  Radio,
+  ArrowLeft
 } from 'lucide-react';
 import type { ClockSchedule } from '../types';
 
@@ -39,6 +40,7 @@ interface HeaderProps {
   onOpenCharacters: () => void;
   onToggleSfx: () => void;
   onToggleRadio: () => void;
+  onBackToFinance?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -60,6 +62,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCharacters,
   onToggleSfx,
   onToggleRadio,
+  onBackToFinance,
 }) => {
 
   const [showTimePopover, setShowTimePopover] = useState(false);
@@ -72,9 +75,19 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="bg-slate-900/90 border-b border-slate-800/80 backdrop-blur-md sticky top-0 z-30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-slate-100">
-      {/* Brand */}
-      <div className="flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-sky-500 to-emerald-400 p-0.5 shadow-lg shadow-indigo-500/20 flex items-center justify-center">
+      {/* Brand + Back to Finance Button */}
+      <div className="flex items-center gap-2 sm:gap-3">
+        {onBackToFinance && (
+          <button
+            onClick={onBackToFinance}
+            className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md transition shrink-0"
+            title="Finans Paneline Dön"
+          >
+            <ArrowLeft size={14} />
+            <span>Finans Paneli</span>
+          </button>
+        )}
+        <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-sky-500 to-emerald-400 p-0.5 shadow-lg shadow-indigo-500/20 flex items-center justify-center shrink-0">
           <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center font-pixel text-emerald-400 text-xs">
             KF
           </div>
