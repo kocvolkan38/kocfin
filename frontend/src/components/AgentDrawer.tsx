@@ -14,6 +14,7 @@ import {
 import type { AgentInfo, FinbertNewsItem } from '../types';
 import { assetUrl } from '../game/assets';
 import { generateDemoAnalysis } from '../services/demoSimulator';
+import { chatDirectNim, hasLocalNimKey } from '../services/directNimClient';
 
 interface ChatMessage {
   role: 'user' | 'agent';
@@ -90,6 +91,16 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
     setChatMessages(prev => [...prev, { role: 'user', text: userMsg, timestamp: ts }]);
     setChatLoading(true);
     try {
+      // If user configured their own NIM key locally and we are standalone/APK, connect directly to NVIDIA NIM!
+      if (isDemoMode && hasLocalNimKey()) {
+        const directReply = await chatDirectNim(agent.id, userMsg, agent.thoughts?.current_focus);
+        if (directReply) {
+          const agentTs = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+          setChatMessages(prev => [...prev, { role: 'agent', text: directReply, timestamp: agentTs }]);
+          return;
+        }
+      }
+
       if (isDemoMode) {
         const sim = generateDemoAnalysis(agent.id, undefined, userMsg);
         const agentTs = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
@@ -106,9 +117,10 @@ export const AgentDrawer: React.FC<AgentDrawerProps> = ({
       const agentTs = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
       setChatMessages(prev => [...prev, { role: 'agent', text: data.reply || 'Yanıt alınamadı.', timestamp: agentTs }]);
     } catch {
+      const directReply = hasLocalNimKey() ? await chatDirectNim(agent.id, userMsg, agent.thoughts?.current_focus) : null;
       const sim = generateDemoAnalysis(agent.id, undefined, userMsg);
       const agentTs = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-      setChatMessages(prev => [...prev, { role: 'agent', text: sim.analysis, timestamp: agentTs }]);
+      setChatMessages(prev => [...prev, { role: 'agent', text: directReply || sim.analysis, timestamp: agentTs }]);
     } finally {
       setChatLoading(false);
     }

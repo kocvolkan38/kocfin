@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { Key, Cpu, CheckCircle2, AlertCircle, X, ShieldCheck, ExternalLink } from 'lucide-react';
+import { DEFAULT_NIM_MODEL, getLocalNimKey, getLocalNimModel, setLocalNimKey, setLocalNimModel } from '../config/appMeta';
+import { testDirectNimConnection } from '../services/directNimClient';
 
 interface ApiKeyModalProps {
   isOpen: boolean;
@@ -18,8 +20,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
   currentModel,
   onSave,
 }) => {
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem('kocfin_nim_key') || '');
-  const [model, setModel] = useState(currentModel || 'nvidia/nemotron-4-340b-instruct');
+  const [apiKey, setApiKey] = useState(() => getLocalNimKey());
+  const [model, setModel] = useState(() => currentModel || getLocalNimModel() || DEFAULT_NIM_MODEL);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
@@ -38,6 +40,19 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     setIsTesting(true);
     setTestResult(null);
     try {
+      if (isDemoMode) {
+        const direct = await testDirectNimConnection(keyToTest, model);
+        setTestResult({
+          success: direct.success,
+          message: direct.sample ? `${direct.message} (${direct.sample})` : direct.message
+        });
+        if (direct.success) {
+          setLocalNimKey(keyToTest);
+          setLocalNimModel(model);
+        }
+        return;
+      }
+
       const res = await fetch('/api/test-key', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -49,10 +64,12 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         message: data.message || (data.success ? 'Bağlantı Başarılı!' : 'Bağlantı Başarısız.')
       });
       if (data.success) {
-        localStorage.setItem('kocfin_nim_key', keyToTest);
+        setLocalNimKey(keyToTest);
+        setLocalNimModel(model);
       }
-    } catch (e: any) {
-      setTestResult({ success: false, message: 'Sunucuya erişilemedi: ' + e.message });
+    } catch {
+      const direct = await testDirectNimConnection(keyToTest, model);
+      setTestResult({ success: direct.success, message: direct.message });
     } finally {
       setIsTesting(false);
     }
@@ -65,7 +82,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
       alert('Lütfen geçerli bir NVIDIA NIM API anahtarı girin.');
       return;
     }
-    localStorage.setItem('kocfin_nim_key', keyToSave);
+    setLocalNimKey(keyToSave);
+    setLocalNimModel(model);
     const success = await onSave(keyToSave, model);
     if (success) {
       handleTest();
@@ -100,7 +118,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         <div className="mb-5 p-3.5 bg-slate-800/60 border border-slate-700/50 rounded-xl text-xs space-y-2">
           {isDemoMode && (
             <div className="p-2.5 bg-sky-950/50 border border-sky-500/30 rounded-lg text-sky-200 text-[11px] leading-relaxed">
-              <strong>Tarayıcı Demo Modu:</strong> Bu sayfa GitHub Pages üzerinde tamamen tarayıcınızda çalışır ve güvenlik nedeniyle hiçbir API anahtarı içermez. Canlı NVIDIA NIM bağlantısı için projeyi kendi sunucunuzda <code className="font-mono text-emerald-300">backend/.env</code> ile çalıştırabilirsiniz.
+              <strong>Doğrudan Bağlantı:</strong> API anahtarınız yalnızca cihazınızda saklanır (asla repoda yer almaz). Android APK üzerinde ek sunucu olmadan doğrudan NVIDIA NIM modeline bağlanır.
             </div>
           )}
           <div className="flex items-center justify-between">

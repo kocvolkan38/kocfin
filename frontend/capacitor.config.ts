@@ -4,6 +4,11 @@ const config: CapacitorConfig = {
   appId: 'com.kocfin.app',
   appName: 'KocFin',
   webDir: 'dist',
+  plugins: {
+    CapacitorHttp: {
+      enabled: true,
+    },
+  },
   server: {
     androidScheme: 'https',
   },

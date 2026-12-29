@@ -26,6 +26,8 @@ Web panelindeki **Model Portföy**, 6 AI ajan (**Volkan, Cengiz, Asuman, Doğan,
   * Dikey (portrait) ekranda pixel-art ofis tam ekran çalışır; parmakla kaydırarak (pan) ve pinch-zoom ile gezinebilirsiniz.
   * Herhangi bir ajana dokunduğunuzda kamera yürürken ajanı otomatik takip eder (`cameraFollow`).
   * Telefon yan çevrildiğinde (landscape) hem Finans Paneli hem de Pixel-Art Ofis sorunsuz şekilde yan döner.
+* **Doğrudan NVIDIA NIM Bağlantısı (Sunucusuz APK):** Ekstra sunucu adresi gerekmez; **Ayarlar** ekranından kendi NVIDIA NIM API anahtarınızı yazdığınızda Android APK doğrudan modele bağlanarak canlı analiz ve sohbet çalıştırır.
+* **Özelleştirilebilir Bildirim Sistemi:** **Ayarlar → Bildirim Ayarları** üzerinden **Yeni Haberler (FinBERT)**, **Sinyal Değişimleri (AL ↔ SAT)**, **Portföye Eklenen / Çıkarılan Enstrümanlar**, **Volkan Kararları** ve **Sert Fiyat Hareketleri** için her kategoriyi ayrı ayrı açıp kapatabilirsiniz.
 * **Uygulama İçi GitHub Otomatik Güncelleyici (Android APK):**
   * **Ayarlar → Güncellemeleri Denetle** ile GitHub Releases üzerinden yeni sürüm kontrolü.
   * Yeni sürüm varsa buton **"Güncelle"** olarak değişir, APK'yı uygulama arayüzünde **% ilerleme çubuğuyla** indirir ve indirme bitince doğrudan Android kurulum ekranını açar.
@@ -54,7 +56,7 @@ Web panelindeki **Model Portföy**, 6 AI ajan (**Volkan, Cengiz, Asuman, Doğan,
 
 * Bu repoda **asla** gerçek API anahtarı, `.env` dosyası veya imzalama keystore'u tutulmaz (`.gitignore` ile korunmaktadır).
 * Canlı NVIDIA NIM bağlantısı yalnızca kendi sunucunuzda oluşturacağınız `backend/.env` dosyası üzerinden çalışır (`backend/.env.example` şablonunu kopyalayın).
-* GitHub Pages web demosu ve Android APK, sunucu bağlantısı olmadan yerleşik canlı simülasyon motoruyla güvenli şekilde çalışır; dilerseniz APK içindeki **Ayarlar** ekranından kendi KocFin sunucunuzun adresini girebilirsiniz.
+* GitHub Pages web demosu ve Android APK, sunucu bağlantısı olmadan yerleşik canlı simülasyon motoruyla güvenli şekilde çalışır; Android APK'da **Ayarlar** ekranından kendi NVIDIA NIM API anahtarınızı girerek doğrudan modele bağlanabilirsiniz (anahtarınız yalnızca cihazınızda saklanır).
 
 ---
 

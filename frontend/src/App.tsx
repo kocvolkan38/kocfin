@@ -10,9 +10,16 @@ import { OfficeDialogBar } from './components/OfficeDialogBar';
 import { CharacterCustomizerModal } from './components/CharacterCustomizerModal';
 import { LayoutEditorToolbar } from './components/LayoutEditorToolbar';
 import { FinancePortal } from './components/finance/FinancePortal';
+import { NotificationToast } from './components/NotificationToast';
 import { cloneLayout, createDefaultLayout } from './game/layout/defaultLayout';
 import { soundEngine } from './utils/sound';
-import { apiUrl } from './config/appMeta';
+import { getLocalNimModel, isNativeAndroid, setLocalNimKey, setLocalNimModel } from './config/appMeta';
+import { generateDirectNimAnalysis, hasLocalNimKey } from './services/directNimClient';
+import {
+  emitAppNotification,
+  subscribeNotificationToasts,
+  type AppNotificationItem,
+} from './services/notifications';
 import {
   buildIstanbulClock,
   createDemoFinbertItem,
@@ -44,15 +51,20 @@ import type {
 const LAYOUT_STORAGE_KEY = 'kocfin_office_layout_v1';
 const CHARS_STORAGE_KEY = 'kocfin_character_profiles_v1';
 
+const ROTATION_CANDIDATES = [
+  { symbol: 'ASELS', name: 'Aselsan Elektronik', market: 'BIST', weight: 6.5, return: 1.8, amount: 6650, currency: 'TRY', entry_price: 62.4, current_price: 63.5, lock_status: 'Yeni Eklendi (24s Kuralı)' },
+  { symbol: 'MSFT', name: 'Microsoft Corporation', market: 'NASDAQ', weight: 7.0, return: 2.1, amount: 7180, currency: 'USD', entry_price: 418.5, current_price: 427.2, lock_status: 'Yeni Eklendi (24s Kuralı)' },
+  { symbol: 'KCHOL', name: 'Koç Holding', market: 'BIST', weight: 6.0, return: 1.2, amount: 6150, currency: 'TRY', entry_price: 184.8, current_price: 187.0, lock_status: 'Yeni Eklendi (24s Kuralı)' },
+  { symbol: 'TI3', name: 'İş Portföy Teknoloji Fonu', market: 'FON', weight: 5.5, return: 1.4, amount: 5620, currency: 'TRY', entry_price: 3.452, current_price: 3.5, lock_status: 'Yeni Eklendi' },
+];
+
 export const App: React.FC = () => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<OfficeEngine | null>(null);
 
-  // Unified view switch: 'finance' (KocFin Web Portal) <-> 'pixel' (Full-Screen 2D AI Trading Floor)
   const [activeView, setActiveView] = useState<'finance' | 'pixel'>('finance');
   const [pendingFocusAgentId, setPendingFocusAgentId] = useState<AgentId | null>(null);
-  const [reconnectTick, setReconnectTick] = useState(0);
 
   // Core UI state
   const [isDarkTheme, setIsDarkTheme] = useState(true);
@@ -60,19 +72,32 @@ export const App: React.FC = () => {
   const [clockSchedule, setClockSchedule] = useState<ClockSchedule | null>(null);
   const [isSimulatedTime, setIsSimulatedTime] = useState(false);
   const simTimeRef = useRef({ isSim: false, hour: 14, min: 30 });
-  const [isConfigured, setIsConfigured] = useState(false);
-  const [currentModel, setCurrentModel] = useState('nvidia/nemotron-3.5-lightning-30b-a3b');
+  const [isConfigured, setIsConfigured] = useState(() => hasLocalNimKey());
+  const [currentModel, setCurrentModel] = useState(() => getLocalNimModel());
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState(false);
 
-  // Shared live financial & agent state (synchronized across Finance Portal & Pixel-Art Office!)
+  // Shared live financial & agent state
   const [selectedAgent, setSelectedAgent] = useState<AgentInfo | null>(null);
   const [agentsSnapshot, setAgentsSnapshot] = useState<AgentInfo[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [portfolio, setPortfolio] = useState<PortfolioData | null>(() => createInitialDemoPortfolio());
   const portfolioRef = useRef<PortfolioData | null>(portfolio);
+  const prevHoldingsRef = useRef<Set<string>>(new Set(['NVDA', 'THYAO', 'ONS ALTIN', 'PPZ']));
+  const signalMapRef = useRef<Record<string, 'AL' | 'SAT' | 'TUT'>>({
+    THYAO: 'TUT',
+    ASELS: 'AL',
+    NVDA: 'AL',
+    AAPL: 'TUT',
+    'ONS ALTIN': 'AL',
+    BRENT: 'TUT',
+    PPZ: 'AL',
+  });
   const [prices, setPrices] = useState<Record<string, MarketPriceItem>>(() => createInitialDemoPrices());
   const [newsFeed, setNewsFeed] = useState<FinbertNewsItem[]>([]);
   const [portfolioBeta, setPortfolioBeta] = useState<number>(1.08);
+
+  // In-App Notification Toast
+  const [activeToast, setActiveToast] = useState<AppNotificationItem | null>(null);
 
   // Phase 1: Camera state
   const [camera, setCamera] = useState<CameraSnapshot>({ zoom: 2, panX: 0, panY: 0, followAgentId: null });
@@ -96,9 +121,68 @@ export const App: React.FC = () => {
   const [sfxEnabled, setSfxEnabled] = useState(false);
   const [radioEnabled, setRadioEnabled] = useState(false);
 
+  // Subscribe to notification toasts
   useEffect(() => {
-    portfolioRef.current = portfolio;
-  }, [portfolio]);
+    return subscribeNotificationToasts((item) => {
+      setActiveToast(item);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!activeToast) return;
+    const t = window.setTimeout(() => setActiveToast(null), 5500);
+    return () => window.clearTimeout(t);
+  }, [activeToast]);
+
+  // Watch portfolio additions & removals -> emit configurable notifications!
+  const applyPortfolioWithNotifications = useCallback((nextPortfolio: PortfolioData) => {
+    const prevSet = prevHoldingsRef.current;
+    const nextHoldings = nextPortfolio.top_holdings || [];
+    const nextSet = new Set(nextHoldings.map(h => h.symbol));
+
+    for (const h of nextHoldings) {
+      if (!prevSet.has(h.symbol)) {
+        emitAppNotification(
+          'portfolioAdd',
+          `💼 Portföye Eklendi: ${h.symbol}`,
+          `${h.name} (${h.market}) portföye %${h.weight} ağırlıkla eklendi.`
+        );
+      }
+    }
+    for (const oldSym of prevSet) {
+      if (!nextSet.has(oldSym)) {
+        emitAppNotification(
+          'portfolioRemove',
+          `📤 Portföyden Çıkarıldı: ${oldSym}`,
+          `${oldSym} pozisyonu kapatılarak portföyden çıkarıldı.`
+        );
+      }
+    }
+
+    prevHoldingsRef.current = nextSet;
+    portfolioRef.current = nextPortfolio;
+    setPortfolio(nextPortfolio);
+  }, []);
+
+  // Track signal flips (e.g., AL -> SAT or TUT -> AL) -> emit notification!
+  const checkAndNotifySignalFlip = useCallback((symbol: string, nextSignal?: string, agentName = 'Analist') => {
+    if (!symbol || !nextSignal) return;
+    const norm = nextSignal.toUpperCase();
+    const mapped: 'AL' | 'SAT' | 'TUT' | null =
+      norm.includes('SAT') ? 'SAT' : norm.includes('AL') || norm.includes('ARTIR') ? 'AL' : norm.includes('TUT') || norm.includes('KORU') ? 'TUT' : null;
+    if (!mapped) return;
+
+    const key = symbol.toUpperCase();
+    const prev = signalMapRef.current[key];
+    if (prev && prev !== mapped) {
+      emitAppNotification(
+        'signalChanges',
+        `🔄 Sinyal Değişimi: ${key} (${prev} → ${mapped})`,
+        `${agentName}, ${key} için sinyalini ${prev} yönünden ${mapped} yönüne güncelledi.`
+      );
+    }
+    signalMapRef.current[key] = mapped;
+  }, []);
 
   const syncAgentsFromEngine = useCallback(() => {
     const engine = engineRef.current;
@@ -152,7 +236,7 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [activeDialog]);
 
-  // Keep OfficeEngine alive across view switches so agents keep working in the background!
+  // Initialize persistent OfficeEngine
   useEffect(() => {
     if (!canvasRef.current) return;
 
@@ -175,7 +259,6 @@ export const App: React.FC = () => {
 
     engineRef.current = engine;
 
-    // Load locally persisted layout & characters
     try {
       const savedLayout = localStorage.getItem(LAYOUT_STORAGE_KEY);
       if (savedLayout) {
@@ -204,7 +287,7 @@ export const App: React.FC = () => {
     };
   }, [syncAgentsFromEngine]);
 
-  // Responsive full-screen portrait & landscape canvas sizing whenever pixel view is visible or screen rotates
+  // Responsive full-screen portrait & landscape canvas sizing
   useEffect(() => {
     if (activeView !== 'pixel') return;
 
@@ -215,12 +298,9 @@ export const App: React.FC = () => {
       const w = Math.max(320, Math.floor(stage.clientWidth));
       const h = Math.max(240, Math.floor(stage.clientHeight));
       engine.resizeViewport(w, h);
-      if (refit) {
-        engine.fitCamera();
-      }
+      if (refit) engine.fitCamera();
     };
 
-    // Wait 1 frame so DOM layout settles after switching to full-screen pixel view
     const raf = requestAnimationFrame(() => {
       updateViewport(true);
       if (pendingFocusAgentId && engineRef.current) {
@@ -247,20 +327,22 @@ export const App: React.FC = () => {
     };
   }, [activeView, pendingFocusAgentId]);
 
-  // Connect to FastAPI backend OR seamlessly activate built-in Live Demo Simulator
+  // Connect to same-origin backend (if self-hosted web) OR run standalone/direct-NIM engine (Android APK / GitHub Pages)
   useEffect(() => {
     let eventSource: EventSource | null = null;
     let demoClockInterval: number | null = null;
     let demoEventInterval: number | null = null;
     let cancelled = false;
 
-    const startBrowserDemoMode = () => {
+    const startStandaloneEngine = () => {
       if (cancelled) return;
       setIsDemoMode(true);
+      setIsConfigured(hasLocalNimKey());
       const initClock = buildIstanbulClock(simTimeRef.current.isSim, simTimeRef.current.hour, simTimeRef.current.min);
       const initPortfolio = createInitialDemoPortfolio();
       const initPrices = createInitialDemoPrices();
       setClockSchedule(initClock);
+      portfolioRef.current = initPortfolio;
       setPortfolio(initPortfolio);
       setPrices(initPrices);
       setLogs(createInitialDemoLogs());
@@ -281,7 +363,7 @@ export const App: React.FC = () => {
         syncAgentsFromEngine();
       }, 2500);
 
-      demoEventInterval = window.setInterval(() => {
+      demoEventInterval = window.setInterval(async () => {
         const engine = engineRef.current;
         if (!engine) return;
         const activeIds: AgentId[] = [];
@@ -290,19 +372,23 @@ export const App: React.FC = () => {
         });
         if (activeIds.length === 0) return;
 
-        // Subtle live market micro-ticks for ticker & markets tab
+        // Live market micro-ticks + sharp price move alert check
         setPrices(prev => {
           const next = { ...prev };
           const keys = Object.keys(next);
           const pick = keys[Math.floor(Math.random() * keys.length)];
           if (pick && next[pick]) {
-            const deltaPct = (Math.random() - 0.48) * 0.25;
+            const deltaPct = (Math.random() - 0.48) * 0.35;
             const newPrice = Number((next[pick].price * (1 + deltaPct / 100)).toFixed(next[pick].price < 10 ? 4 : 2));
-            next[pick] = {
-              ...next[pick],
-              price: newPrice,
-              change_pct: Number((next[pick].change_pct + deltaPct).toFixed(2)),
-            };
+            const newChg = Number((next[pick].change_pct + deltaPct).toFixed(2));
+            if (Math.abs(newChg) >= 2.5 && Math.abs(next[pick].change_pct) < 2.5) {
+              emitAppNotification(
+                'priceAlerts',
+                `📈 Fiyat Hareketi: ${pick}`,
+                `${next[pick].name} ${newChg >= 0 ? '+' : ''}%${newChg} seviyesine ulaştı.`
+              );
+            }
+            next[pick] = { ...next[pick], price: newPrice, change_pct: newChg };
           }
           return next;
         });
@@ -310,54 +396,77 @@ export const App: React.FC = () => {
         const roll = Math.random();
         const ts = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
-        if (roll < 0.3 && activeIds.includes('mujde')) {
+        if (roll < 0.28 && activeIds.includes('mujde')) {
           const item = DEMO_NEWS_POOL[Math.floor(Math.random() * DEMO_NEWS_POOL.length)];
           const target = activeIds.includes(item.target) ? item.target : activeIds[0];
           const fb = createDemoFinbertItem(item.headline, item.market, target, item.sentiment, item.score, item.headlineEn);
           setNewsFeed(prev => [fb, ...prev.slice(0, 39)]);
           engine.triggerNewsDelivery(target, item.headline);
-          const ag = engine.agents.get(target);
-          if (ag) {
-            ag.thoughts = {
-              current_focus: `Müjde'nin FinBERT bülteni: ${item.headline.slice(0, 48)}`,
-              active_action: `Haber (${item.sentiment}) fiyat etkisi hesaplanıyor.`,
-              market_sentiment: item.sentiment === 'positive' ? 'POZİTİF' : item.sentiment === 'negative' ? 'TEMKİNLİ' : 'NÖTR',
-              internal_monologue: 'Bu gelişmeyi portföy pozisyonlarına yansıtacağım.',
-              recent_activities: [item.headline],
-            };
-          }
+          emitAppNotification(
+            'breakingNews',
+            `📰 Yeni Haber [${item.market.toUpperCase()}]`,
+            `${item.headline} (FinBERT: ${item.sentiment.toUpperCase()} %${Math.round(item.score * 100)})`
+          );
           setLogs(prev => [
             { id: `d-news-${Date.now()}`, timestamp: ts, agent_id: 'mujde', agent_name: 'Müjde', category: 'SICAK HABER', message: `${target.toUpperCase()} masasına ulaştırıldı: ${item.headline}` },
             ...prev.slice(0, 99),
           ]);
-        } else if (roll < 0.62) {
+        } else if (roll < 0.58) {
           const analysts = activeIds.filter(id => id !== 'volkan' && id !== 'mujde');
           const chosen = analysts.length > 0 ? analysts[Math.floor(Math.random() * analysts.length)] : activeIds[0];
           const ag = engine.agents.get(chosen);
-          const sim = generateDemoAnalysis(chosen);
+          const symMap: Record<string, string> = { cengiz: 'THYAO', asuman: 'NVDA', demir: 'BRENT', dogan: 'PPZ' };
+          const targetSym = symMap[chosen] || 'THYAO';
+
+          // If user entered a direct NVIDIA NIM key, run live direct model call; otherwise simulated
+          const liveDirect = hasLocalNimKey() ? await generateDirectNimAnalysis(chosen, targetSym) : null;
+          const result = liveDirect || generateDemoAnalysis(chosen, targetSym);
+          const sig = liveDirect?.action || (['AL', 'SAT', 'TUT'] as const)[Math.floor(Math.random() * 3)];
+
+          checkAndNotifySignalFlip(targetSym, sig, ag?.name || chosen);
+
           if (ag) {
             ag.thoughts = {
-              current_focus: sim.analysis.slice(0, 65),
-              active_action: 'Volkan ile portföy değerlendirmesi yapılıyor.',
-              market_sentiment: 'ANALİZ TAMAM',
+              current_focus: result.analysis.slice(0, 68),
+              active_action: `Sinyal: ${sig} • Volkan ile paylaşılıyor.`,
+              market_sentiment: sig === 'AL' ? 'BOĞA (AL)' : sig === 'SAT' ? 'TEMKİNLİ (SAT)' : 'NÖTR (TUT)',
               internal_monologue: 'Güncel raporumu baş portföy yöneticisine sunuyorum.',
-              recent_activities: [sim.analysis.slice(0, 80)],
+              recent_activities: [result.analysis.slice(0, 80)],
             };
           }
           if (chosen !== 'volkan' && activeIds.includes('volkan')) {
-            engine.triggerAgentVisit(chosen, 'volkan', sim.office_action.gist, 'analysis', 4.5);
+            engine.triggerAgentVisit(chosen, 'volkan', result.office_action.gist, 'analysis', 4.5);
           } else {
-            engine.showSpeechBubble(chosen, sim.analysis.slice(0, 38) + '...', 'analysis', 5000);
+            engine.showSpeechBubble(chosen, result.analysis.slice(0, 38) + '...', 'analysis', 5000);
           }
           setLogs(prev => [
-            { id: `d-an-${Date.now()}`, timestamp: ts, agent_id: chosen, agent_name: ag?.name || chosen, category: 'ANALİZ', message: sim.analysis },
+            { id: `d-an-${Date.now()}`, timestamp: ts, agent_id: chosen, agent_name: ag?.name || chosen, category: liveDirect ? 'NIM ANALİZ' : 'ANALİZ', message: result.analysis },
             ...prev.slice(0, 99),
           ]);
         } else if (roll < 0.84 && portfolioRef.current) {
           const dec = generateDemoDecision(portfolioRef.current);
-          setPortfolio(dec.portfolio);
+          // Occasionally add or remove an instrument from portfolio so user gets live portfolio add/remove alerts!
+          const nextPort: PortfolioData = {
+            ...dec.portfolio,
+            top_holdings: [...dec.portfolio.top_holdings],
+          };
+          if (dec.badge.type === 'APPROVED' && Math.random() < 0.45) {
+            if (nextPort.top_holdings.length < 5) {
+              const cand = ROTATION_CANDIDATES.find(c => !nextPort.top_holdings.some(h => h.symbol === c.symbol));
+              if (cand) nextPort.top_holdings.push({ ...cand });
+            } else {
+              const removableIdx = nextPort.top_holdings.findIndex(h => ROTATION_CANDIDATES.some(c => c.symbol === h.symbol));
+              if (removableIdx >= 0) nextPort.top_holdings.splice(removableIdx, 1);
+            }
+          }
+          applyPortfolioWithNotifications(nextPort);
           engine.showVolkanDecision(dec.badge);
           engine.showSpeechBubble('volkan', `${dec.badge.symbol}: ${dec.badge.text}`, 'decision', 5000);
+          emitAppNotification(
+            'volkanDecisions',
+            `Volkan: ${dec.badge.symbol} ${dec.badge.text}`,
+            dec.message
+          );
           setLogs(prev => [
             { id: `d-dec-${Date.now()}`, timestamp: ts, agent_id: 'volkan', agent_name: 'Volkan', category: dec.badge.type === 'APPROVED' ? 'PORTFÖY ONAY' : 'PORTFÖY RET', message: dec.message },
             ...prev.slice(0, 99),
@@ -368,20 +477,20 @@ export const App: React.FC = () => {
           else engine.triggerCoffeeBreak(chosen);
         }
         syncAgentsFromEngine();
-      }, 9500);
+      }, 11000);
     };
 
     const connectBackend = async () => {
-      const statusEndpoint = apiUrl('/api/status');
-      if (!statusEndpoint) {
-        startBrowserDemoMode();
+      // On Android APK, NEVER require a separate server — run standalone + direct NVIDIA NIM!
+      if (isNativeAndroid()) {
+        startStandaloneEngine();
         return;
       }
 
       try {
         const controller = new AbortController();
-        const timeout = window.setTimeout(() => controller.abort(), 2400);
-        const statusRes = await fetch(statusEndpoint, { signal: controller.signal });
+        const timeout = window.setTimeout(() => controller.abort(), 2200);
+        const statusRes = await fetch('/api/status', { signal: controller.signal });
         window.clearTimeout(timeout);
         if (!statusRes.ok) throw new Error('Backend unavailable');
         const contentType = statusRes.headers.get('content-type') || '';
@@ -391,7 +500,7 @@ export const App: React.FC = () => {
         if (cancelled) return;
 
         setIsDemoMode(false);
-        setIsConfigured(statusData.api_key_configured);
+        setIsConfigured(statusData.api_key_configured || hasLocalNimKey());
         setCurrentModel(statusData.model);
         setClockSchedule(statusData.clock);
         setIsSimulatedTime(statusData.is_simulated_clock);
@@ -399,15 +508,19 @@ export const App: React.FC = () => {
         if (statusData.clock) engineRef.current?.setClockSchedule(statusData.clock);
 
         const [portRes, logsRes, newsRes, betaRes, layoutRes, charsRes] = await Promise.allSettled([
-          fetch(apiUrl('/api/portfolio')).then(r => r.json()),
-          fetch(apiUrl('/api/logs')).then(r => r.json()),
-          fetch(apiUrl('/api/news/feed')).then(r => r.json()),
-          fetch(apiUrl('/api/portfolio/beta')).then(r => r.json()),
-          fetch(apiUrl('/api/layout')).then(r => (r.ok ? r.json() : null)),
-          fetch(apiUrl('/api/characters')).then(r => (r.ok ? r.json() : null)),
+          fetch('/api/portfolio').then(r => r.json()),
+          fetch('/api/logs').then(r => r.json()),
+          fetch('/api/news/feed').then(r => r.json()),
+          fetch('/api/portfolio/beta').then(r => r.json()),
+          fetch('/api/layout').then(r => (r.ok ? r.json() : null)),
+          fetch('/api/characters').then(r => (r.ok ? r.json() : null)),
         ]);
 
-        if (portRes.status === 'fulfilled' && portRes.value) setPortfolio(portRes.value);
+        if (portRes.status === 'fulfilled' && portRes.value) {
+          prevHoldingsRef.current = new Set((portRes.value.top_holdings || []).map((h: any) => h.symbol));
+          portfolioRef.current = portRes.value;
+          setPortfolio(portRes.value);
+        }
         if (logsRes.status === 'fulfilled' && logsRes.value?.logs) setLogs(logsRes.value.logs);
         if (newsRes.status === 'fulfilled' && newsRes.value?.feed) setNewsFeed(newsRes.value.feed);
         if (betaRes.status === 'fulfilled' && betaRes.value?.portfolio_beta) setPortfolioBeta(betaRes.value.portfolio_beta);
@@ -420,7 +533,7 @@ export const App: React.FC = () => {
         }
         syncAgentsFromEngine();
 
-        eventSource = new EventSource(apiUrl('/api/events'));
+        eventSource = new EventSource('/api/events');
         eventSource.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
@@ -442,8 +555,12 @@ export const App: React.FC = () => {
 
             if (data.type === 'INIT') {
               setClockSchedule(data.clock);
-              setIsConfigured(data.is_configured);
-              if (data.portfolio) setPortfolio(data.portfolio);
+              setIsConfigured(data.is_configured || hasLocalNimKey());
+              if (data.portfolio) {
+                prevHoldingsRef.current = new Set((data.portfolio.top_holdings || []).map((h: any) => h.symbol));
+                portfolioRef.current = data.portfolio;
+                setPortfolio(data.portfolio);
+              }
               if (data.prices) setPrices(data.prices);
               if (data.logs) setLogs(data.logs);
               if (engine && data.clock) engine.setClockSchedule(data.clock);
@@ -455,6 +572,11 @@ export const App: React.FC = () => {
               engine?.triggerNewsDelivery(data.target, data.headline);
               if (data.thoughts) updateThoughts(data.thoughts);
               if (data.finbert) setNewsFeed(prev => [data.finbert, ...prev.slice(0, 49)]);
+              emitAppNotification(
+                'breakingNews',
+                `📰 Yeni Haber [${String(data.target_market || '').toUpperCase()}]`,
+                data.headline
+              );
               setLogs(prev => [
                 {
                   id: `log-${Date.now()}`,
@@ -487,6 +609,10 @@ export const App: React.FC = () => {
             } else if (data.type === 'ANALYSIS_UPDATE') {
               if (data.office_action) executeOfficeAction(data.office_action);
               else engine?.showSpeechBubble(data.agent_id, data.bubble, 'analysis', 5000);
+              if (data.analysis?.action) {
+                const match = String(data.analysis.analysis || '').match(/\[([A-Z0-9\s]+)\]/);
+                checkAndNotifySignalFlip(match?.[1] || data.agent_name, data.analysis.action, data.agent_name);
+              }
               if (data.thoughts) updateThoughts(data.thoughts);
               setLogs(prev => [
                 {
@@ -500,12 +626,19 @@ export const App: React.FC = () => {
                 ...prev.slice(0, 100),
               ]);
             } else if (data.type === 'PORTFOLIO_UPDATE') {
-              if (data.portfolio) setPortfolio(data.portfolio);
+              if (data.portfolio) applyPortfolioWithNotifications(data.portfolio);
             } else if (data.type === 'VOLKAN_DECISION') {
               engine?.showSpeechBubble('volkan', data.bubble, 'decision', 6000);
-              if (data.decision_badge) engine?.showVolkanDecision(data.decision_badge);
+              if (data.decision_badge) {
+                engine?.showVolkanDecision(data.decision_badge);
+                emitAppNotification(
+                  'volkanDecisions',
+                  `Volkan: ${data.decision_badge.symbol} ${data.decision_badge.text}`,
+                  data.message || data.decision_badge.reason || 'Portföy kararı güncellendi.'
+                );
+              }
               if (data.thoughts) updateThoughts(data.thoughts);
-              if (data.portfolio) setPortfolio(data.portfolio);
+              if (data.portfolio) applyPortfolioWithNotifications(data.portfolio);
               setLogs(prev => [
                 {
                   id: `log-${Date.now()}`,
@@ -523,7 +656,7 @@ export const App: React.FC = () => {
           }
         };
       } catch {
-        startBrowserDemoMode();
+        startStandaloneEngine();
       }
     };
 
@@ -535,7 +668,7 @@ export const App: React.FC = () => {
       if (demoClockInterval !== null) window.clearInterval(demoClockInterval);
       if (demoEventInterval !== null) window.clearInterval(demoEventInterval);
     };
-  }, [executeOfficeAction, syncAgentsFromEngine, reconnectTick]);
+  }, [applyPortfolioWithNotifications, checkAndNotifySignalFlip, executeOfficeAction, syncAgentsFromEngine]);
 
   // --- Shared Handlers ---
 
@@ -545,25 +678,31 @@ export const App: React.FC = () => {
   };
 
   const handleSaveApiKey = async (key: string, model: string): Promise<boolean> => {
-    const endpoint = apiUrl('/api/settings');
-    if (isDemoMode || !endpoint) {
-      alert('Tarayıcı/APK yerleşik demo modunda API anahtarı sunucuya gönderilmez. Kendi KocFin sunucunuzu Ayarlar ekranından bağlayabilirsiniz.');
-      return false;
+    setLocalNimKey(key);
+    setLocalNimModel(model);
+    setCurrentModel(model);
+    setIsConfigured(key.trim().length > 8);
+
+    if (isDemoMode || isNativeAndroid()) {
+      return true;
     }
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ api_key: key, model }),
       });
       const data = await res.json();
-      setIsConfigured(data.is_configured);
-      setCurrentModel(model);
-      return data.success;
-    } catch (e) {
-      alert('Ayarlar kaydedilemedi: ' + e);
-      return false;
+      setIsConfigured(data.is_configured || hasLocalNimKey());
+      return Boolean(data.success);
+    } catch {
+      return true;
     }
+  };
+
+  const handleClearApiKey = () => {
+    setLocalNimKey('');
+    setIsConfigured(false);
   };
 
   const handleToggleTimeSimulation = async (isSim: boolean, hour?: number, minute?: number) => {
@@ -574,8 +713,7 @@ export const App: React.FC = () => {
     };
     setIsSimulatedTime(isSim);
 
-    const endpoint = apiUrl('/api/clock');
-    if (isDemoMode || !endpoint) {
+    if (isDemoMode || isNativeAndroid()) {
       const c = buildIstanbulClock(isSim, simTimeRef.current.hour, simTimeRef.current.min);
       setClockSchedule(c);
       engineRef.current?.setClockSchedule(c);
@@ -584,7 +722,7 @@ export const App: React.FC = () => {
     }
 
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetch('/api/clock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_simulated: isSim, simulated_hour: hour, simulated_minute: minute }),
@@ -612,9 +750,9 @@ export const App: React.FC = () => {
   const handleDispatchNews = async (headline: string, market: string, impact: string) => {
     const targetAgent = market === 'bist' ? 'cengiz' : market === 'nasdaq' ? 'asuman' : market === 'emtia' ? 'demir' : 'dogan';
     engineRef.current?.triggerNewsDelivery(targetAgent, headline);
+    emitAppNotification('breakingNews', `📰 Yeni Haber [${market.toUpperCase()}]`, headline);
 
-    const endpoint = apiUrl('/api/news/dispatch');
-    if (isDemoMode || !endpoint) {
+    if (isDemoMode || isNativeAndroid()) {
       const sent = impact === 'negatif' ? 'negative' : impact === 'pozitif' ? 'positive' : 'neutral';
       const fb = createDemoFinbertItem(headline, market, targetAgent, sent, 0.89);
       setNewsFeed(prev => [fb, ...prev.slice(0, 39)]);
@@ -626,7 +764,7 @@ export const App: React.FC = () => {
     }
 
     try {
-      await fetch(endpoint, {
+      await fetch('/api/news/dispatch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ headline, target_market: market, impact }),
@@ -642,15 +780,26 @@ export const App: React.FC = () => {
   };
 
   const handleRunAgentAnalysis = async (agentId: string, symbol?: string, prompt?: string) => {
-    const endpoint = apiUrl('/api/analyze');
-    if (isDemoMode || !endpoint) {
+    // 1. Direct NVIDIA NIM call when standalone (APK / Demo) and user entered API key!
+    if ((isDemoMode || isNativeAndroid()) && hasLocalNimKey()) {
+      const live = await generateDirectNimAnalysis(agentId, symbol, prompt);
+      if (live) {
+        executeOfficeAction(live.office_action);
+        if (symbol && live.action) {
+          checkAndNotifySignalFlip(symbol, live.action, engineRef.current?.agents.get(agentId)?.name || agentId);
+        }
+        return live;
+      }
+    }
+
+    if (isDemoMode || isNativeAndroid()) {
       const sim = generateDemoAnalysis(agentId, symbol, prompt);
       executeOfficeAction(sim.office_action);
       return sim;
     }
 
     try {
-      const res = await fetch(endpoint, {
+      const res = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agent_id: agentId, symbol, custom_prompt: prompt }),
@@ -658,6 +807,9 @@ export const App: React.FC = () => {
       const data = await res.json();
       if (data.office_action) executeOfficeAction(data.office_action);
       else engineRef.current?.showSpeechBubble(agentId, `Analiz Bitti: ${data.analysis?.slice(0, 32)}...`, 'analysis', 5000);
+      if (symbol && data.action) {
+        checkAndNotifySignalFlip(symbol, data.action, engineRef.current?.agents.get(agentId)?.name || agentId);
+      }
       return data;
     } catch {
       const sim = generateDemoAnalysis(agentId, symbol, prompt);
@@ -674,9 +826,8 @@ export const App: React.FC = () => {
     } catch {
       // ignore
     }
-    const endpoint = apiUrl('/api/characters');
-    if (!isDemoMode && endpoint) {
-      fetch(endpoint, {
+    if (!isDemoMode && !isNativeAndroid()) {
+      fetch('/api/characters', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ profiles }),
@@ -686,9 +837,8 @@ export const App: React.FC = () => {
 
   const handleResetCharacters = async () => {
     localStorage.removeItem(CHARS_STORAGE_KEY);
-    const endpoint = apiUrl('/api/characters/reset');
-    if (!isDemoMode && endpoint) {
-      await fetch(endpoint, { method: 'POST' }).catch(() => {});
+    if (!isDemoMode && !isNativeAndroid()) {
+      await fetch('/api/characters/reset', { method: 'POST' }).catch(() => {});
     }
     window.location.reload();
   };
@@ -720,9 +870,8 @@ export const App: React.FC = () => {
     } catch {
       // ignore
     }
-    const endpoint = apiUrl('/api/layout');
-    if (!isDemoMode && endpoint) {
-      await fetch(endpoint, {
+    if (!isDemoMode && !isNativeAndroid()) {
+      await fetch('/api/layout', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(officeLayout),
@@ -745,9 +894,8 @@ export const App: React.FC = () => {
     setOfficeLayout(def);
     engineRef.current?.setLayout(def);
     localStorage.removeItem(LAYOUT_STORAGE_KEY);
-    const endpoint = apiUrl('/api/layout/reset');
-    if (!isDemoMode && endpoint) {
-      await fetch(endpoint, { method: 'POST' }).catch(() => {});
+    if (!isDemoMode && !isNativeAndroid()) {
+      await fetch('/api/layout/reset', { method: 'POST' }).catch(() => {});
     }
   };
 
@@ -759,7 +907,10 @@ export const App: React.FC = () => {
 
   return (
     <div className={`min-h-screen ${isDarkTheme ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'} relative`}>
-      {/* 1. Primary KocFin Web Finance Portal (managed by the 6 AI agents in real time!) */}
+      {/* Global In-App Notification Toast */}
+      <NotificationToast toast={activeToast} onClose={() => setActiveToast(null)} />
+
+      {/* 1. Primary KocFin Web Finance Portal */}
       <div className={activeView === 'finance' ? 'block' : 'hidden'}>
         <FinancePortal
           portfolio={portfolio}
@@ -787,12 +938,12 @@ export const App: React.FC = () => {
             setRadioEnabled(next);
             soundEngine.setRadioEnabled(next);
           }}
-          onOpenApiKeyModal={() => setIsApiKeyModalOpen(true)}
-          onServerUrlSaved={() => setReconnectTick(t => t + 1)}
+          onSaveApiKey={handleSaveApiKey}
+          onClearApiKey={handleClearApiKey}
         />
       </div>
 
-      {/* 2. Full-Screen 2D Pixel-Art Trading Floor (Portrait & Landscape Fullscreen + Pan/Follow) */}
+      {/* 2. Full-Screen 2D Pixel-Art Trading Floor */}
       <div
         className={
           activeView === 'pixel'
@@ -838,12 +989,10 @@ export const App: React.FC = () => {
           }}
         />
 
-        {/* Fullscreen Canvas Stage (fills 100% height in both Portrait & Landscape!) */}
         <main className="flex-1 relative w-full h-full min-h-0 overflow-hidden">
           <div ref={stageRef} className="relative w-full h-full bg-slate-950 overflow-hidden">
             <canvas ref={canvasRef} className="pixel-canvas block w-full h-full" />
 
-            {/* Zoom & Camera Follow Controls */}
             <ZoomControls
               camera={camera}
               selectedAgentName={selectedAgent?.name || null}
@@ -857,7 +1006,6 @@ export const App: React.FC = () => {
               }}
             />
 
-            {/* Visual Office Layout Editor Toolbar */}
             <LayoutEditorToolbar
               isOpen={isEditorOpen}
               tool={editorTool}
@@ -876,10 +1024,8 @@ export const App: React.FC = () => {
               }}
             />
 
-            {/* RPG Dialog Bar */}
             <OfficeDialogBar dialog={activeDialog} onClose={() => setActiveDialog(null)} />
 
-            {/* Compact Scrollable Agent Pills (tap any agent -> follow camera + open info!) */}
             <div className="absolute bottom-2 left-2 right-2 z-20 flex items-center justify-start sm:justify-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pointer-events-auto">
               {agentsSnapshot.map(agent => {
                 const accent = agent.appearance?.accentColor || '#38bdf8';
@@ -910,7 +1056,6 @@ export const App: React.FC = () => {
           </div>
         </main>
 
-        {/* Pixel-Art Mode Overlays */}
         {activeView === 'pixel' && (
           <>
             <PortfolioSummary
@@ -932,9 +1077,7 @@ export const App: React.FC = () => {
               isDemoMode={isDemoMode}
               onClose={() => {
                 setSelectedAgent(null);
-                if (engineRef.current) {
-                  engineRef.current.selectedAgentId = null;
-                }
+                if (engineRef.current) engineRef.current.selectedAgentId = null;
               }}
               onAnalyze={handleRunAgentAnalysis}
               onSendArcade={(agentId) => engineRef.current?.triggerArcadePlay(agentId)}

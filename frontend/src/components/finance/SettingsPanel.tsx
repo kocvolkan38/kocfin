@@ -1,26 +1,42 @@
 import React, { useState } from 'react';
 import {
+  Bell,
+  BellOff,
   CheckCircle2,
+  Cpu,
   Download,
   ExternalLink,
   Key,
   Moon,
   Radio,
   RefreshCw,
-  Server,
+  Send,
   ShieldCheck,
   Smartphone,
   Sun,
+  Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import {
   APP_VERSION,
-  getSavedServerUrl,
+  DEFAULT_NIM_MODEL,
+  getLocalNimKey,
+  getLocalNimModel,
   GITHUB_REPO_URL,
   isNativeAndroid,
-  setSavedServerUrl,
+  setLocalNimKey,
+  setLocalNimModel,
 } from '../../config/appMeta';
+import { testDirectNimConnection } from '../../services/directNimClient';
+import {
+  emitAppNotification,
+  loadNotificationPrefs,
+  requestNotificationPermission,
+  saveNotificationPrefs,
+  type NotificationCategory,
+  type NotificationPreferences,
+} from '../../services/notifications';
 import {
   checkGithubUpdate,
   downloadAndInstallApk,
@@ -37,9 +53,18 @@ interface SettingsPanelProps {
   onToggleTheme: () => void;
   onToggleSfx: () => void;
   onToggleRadio: () => void;
-  onOpenApiKeyModal: () => void;
-  onServerUrlSaved: () => void;
+  onSaveApiKey: (apiKey: string, model: string) => Promise<boolean>;
+  onClearApiKey: () => void;
 }
+
+const NOTIF_ITEMS: Array<{ key: NotificationCategory; title: string; desc: string }> = [
+  { key: 'breakingNews', title: '📰 Yeni Haberler (FinBERT)', desc: 'Müjde yeni sıcak finans haberi yakaladığında bildir' },
+  { key: 'signalChanges', title: '🔄 Sinyal Değişimleri (AL ↔ SAT)', desc: 'Bir hissede/emtiada sinyal yön değiştirdiğinde (örn. AL → SAT) bildir' },
+  { key: 'portfolioAdd', title: '💼 Portföye Yeni Eklenen Enstrüman', desc: 'Portföye yeni hisse, fon veya emtia eklendiğinde bildir' },
+  { key: 'portfolioRemove', title: '📤 Portföyden Çıkarılan Enstrüman', desc: 'Bir varlık satıldığında veya portföyden çıkarıldığında bildir' },
+  { key: 'volkanDecisions', title: '✅ Volkan Kararları (Onay / Ret)', desc: 'Volkan portföy işlemini onayladığında veya 24s kuralıyla reddettiğinde bildir' },
+  { key: 'priceAlerts', title: '📈 Sert Fiyat Hareketleri (±%2+)', desc: 'Takip edilen enstrümanlarda ani yükseliş/düşüş olduğunda bildir' },
+];
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   isDarkTheme,
@@ -50,11 +75,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onToggleTheme,
   onToggleSfx,
   onToggleRadio,
-  onOpenApiKeyModal,
-  onServerUrlSaved,
+  onSaveApiKey,
+  onClearApiKey,
 }) => {
-  const [serverUrl, setServerUrl] = useState(() => getSavedServerUrl());
-  const [serverSavedMsg, setServerSavedMsg] = useState<string | null>(null);
+  // Direct NVIDIA NIM API state (NO server URL needed!)
+  const [apiKey, setApiKey] = useState(() => getLocalNimKey());
+  const [model, setModel] = useState(() => getLocalNimModel());
+  const [nimTesting, setNimTesting] = useState(false);
+  const [nimStatus, setNimStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  // Notification preferences state
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(() => loadNotificationPrefs());
+  const [notifHint, setNotifHint] = useState<string | null>(null);
 
   // GitHub Auto-Updater state
   const [checking, setChecking] = useState(false);
@@ -64,15 +96,70 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const [progress, setProgress] = useState<DownloadProgressEvent | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
 
-  const handleSaveServerUrl = (e: React.FormEvent) => {
+  const handleConnectNim = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSavedServerUrl(serverUrl);
-    setServerSavedMsg(
-      serverUrl.trim()
-        ? 'Sunucu adresi kaydedildi. Yeniden bağlanılıyor...'
-        : 'Sunucu adresi temizlendi. Yerleşik demo/canlı simülasyon aktif.'
+    const cleanKey = apiKey.trim();
+    if (cleanKey.length < 8) {
+      setNimStatus({ ok: false, msg: 'Lütfen geçerli bir NVIDIA NIM API anahtarı (nvapi-...) girin.' });
+      return;
+    }
+
+    setNimTesting(true);
+    setNimStatus(null);
+    setLocalNimKey(cleanKey);
+    setLocalNimModel(model);
+
+    try {
+      const okBackend = await onSaveApiKey(cleanKey, model);
+      if (okBackend && !isDemoMode) {
+        setNimStatus({ ok: true, msg: 'API anahtarı kaydedildi ve NVIDIA NIM modeline bağlanıldı!' });
+        return;
+      }
+      const res = await testDirectNimConnection(cleanKey, model);
+      setNimStatus({ ok: res.success, msg: res.sample ? `${res.message} (${res.sample})` : res.message });
+    } catch (err: any) {
+      setNimStatus({ ok: false, msg: err?.message || 'Bağlantı testi başarısız.' });
+    } finally {
+      setNimTesting(false);
+    }
+  };
+
+  const handleClearKey = () => {
+    setApiKey('');
+    setLocalNimKey('');
+    setNimStatus({ ok: true, msg: 'API anahtarı cihazdan temizlendi. Simülasyon moduna geçildi.' });
+    onClearApiKey();
+  };
+
+  const handleToggleMasterNotif = async () => {
+    const nextEnabled = !notifPrefs.enabled;
+    if (nextEnabled) {
+      const granted = await requestNotificationPermission();
+      if (!granted && isNativeAndroid()) {
+        setNotifHint('Android bildirim izni reddedildiyse cihaz ayarlarından KocFin bildirimlerine izin verebilirsiniz.');
+      } else {
+        setNotifHint(null);
+      }
+    }
+    const next = { ...notifPrefs, enabled: nextEnabled };
+    setNotifPrefs(next);
+    saveNotificationPrefs(next);
+  };
+
+  const handleToggleCategory = (key: NotificationCategory) => {
+    const next = { ...notifPrefs, [key]: !notifPrefs[key] };
+    setNotifPrefs(next);
+    saveNotificationPrefs(next);
+  };
+
+  const handleSendTestNotif = async () => {
+    await requestNotificationPermission();
+    await emitAppNotification(
+      'signalChanges',
+      'KocFin Test Bildirimi',
+      'THYAO sinyali TUT → AL yönüne döndü! Bildirim sistemi aktif.',
+      true
     );
-    onServerUrlSaved();
   };
 
   const handleCheckUpdates = async () => {
@@ -108,9 +195,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
       );
 
       if (res.status === 'permission_required') {
-        setInstallNotice('Lütfen açılan Android ayarından "Bilinmeyen kaynaklardan kurulum" iznini verip tekrar Güncelle butonuna dokunun.');
+        setInstallNotice('Açılan Android ayarından "Bilinmeyen kaynaklardan kurulum" iznini verip tekrar Güncelle butonuna dokunun.');
       } else if (res.status === 'browser_download') {
-        setInstallNotice('APK dosyası tarayıcınızdan indiriliyor. İndirme tamamlanınca dosyayı açarak kurabilirsiniz.');
+        setInstallNotice('APK dosyası tarayıcınızdan indiriliyor. İndirme bitince dosyayı açıp kurabilirsiniz.');
       } else {
         setInstallNotice('İndirme tamamlandı! Android kurulum ekranı açıldı.');
       }
@@ -126,17 +213,185 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   return (
     <div className="max-w-3xl mx-auto space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Ayarlar & Uygulama Güncellemeleri</h2>
+        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Ayarlar, Bildirimler & Güncellemeler</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-          KocFin v{APP_VERSION} • {isNativeAndroid() ? 'Android APK' : 'Web Platformu'} • {isDemoMode ? 'Yerleşik Simülasyon' : 'Canlı Sunucu Bağlı'}
+          KocFin v{APP_VERSION} • {isNativeAndroid() ? 'Android APK (Doğrudan Model Bağlantısı)' : 'Web Platformu'}
         </p>
       </div>
 
-      {/* 1. GitHub Auto-Updater Card */}
+      {/* 1. Direct NVIDIA NIM AI Connection (NO server URL required!) */}
       <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-500">
+              <Cpu size={20} />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Doğrudan NVIDIA NIM Model Bağlantısı</h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Ekstra sunucu kurulumu gerekmez — API anahtarınızı yazdığınızda uygulama doğrudan NVIDIA NIM modeline bağlanır.
+              </p>
+            </div>
+          </div>
+          <span className={`text-[11px] font-mono font-bold px-2.5 py-1 rounded-full border ${
+            isConfigured
+              ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+              : 'bg-amber-500/15 text-amber-500 border-amber-500/30'
+          }`}>
+            {isConfigured ? '● Canlı Model Aktif' : '○ Yerleşik Simülasyon'}
+          </span>
+        </div>
+
+        <form onSubmit={handleConnectNim} className="space-y-3">
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <label className="font-semibold text-slate-600 dark:text-slate-300">NVIDIA NIM API Anahtarı (Yalnızca Cihazınızda Saklanır)</label>
+              <a
+                href="https://build.nvidia.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sky-500 hover:underline inline-flex items-center gap-1"
+              >
+                Anahtar Al <ExternalLink size={11} />
+              </a>
+            </div>
+            <div className="relative">
+              <input
+                type="password"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="nvapi-..."
+                className="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl pl-3.5 pr-9 py-2.5 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+              />
+              <Key size={14} className="absolute right-3 top-3 text-slate-400" />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">AI Modeli</label>
+            <select
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              className="w-full bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-emerald-500"
+            >
+              <option value={DEFAULT_NIM_MODEL}>{DEFAULT_NIM_MODEL} (Hızlı & Önerilen)</option>
+              <option value="nvidia/nemotron-3-super-120b-a12b">nvidia/nemotron-3-super-120b-a12b (120B)</option>
+              <option value="meta/llama-3.2-11b-vision-instruct">meta/llama-3.2-11b-vision-instruct (Alternatif)</option>
+            </select>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="submit"
+              disabled={nimTesting}
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1.5 transition"
+            >
+              <ShieldCheck size={14} />
+              {nimTesting ? 'Bağlanıyor...' : 'Kaydet & Modele Bağlan'}
+            </button>
+            {apiKey && (
+              <button
+                type="button"
+                onClick={handleClearKey}
+                className="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-rose-500/20 text-slate-600 dark:text-slate-300 hover:text-rose-400 text-xs font-semibold flex items-center gap-1.5 transition"
+              >
+                <Trash2 size={13} /> Anahtarı Sil
+              </button>
+            )}
+          </div>
+        </form>
+
+        {nimStatus && (
+          <div className={`p-3 rounded-xl text-xs border ${
+            nimStatus.ok
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
+          }`}>
+            {nimStatus.msg}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Configurable Notification Settings */}
+      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3">
+            <div className={`p-2.5 rounded-xl border ${
+              notifPrefs.enabled
+                ? 'bg-amber-500/15 border-amber-500/30 text-amber-500'
+                : 'bg-slate-500/10 border-slate-500/20 text-slate-400'
+            }`}>
+              {notifPrefs.enabled ? <Bell size={20} /> : <BellOff size={20} />}
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Bildirim Ayarları</h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Hangi piyasa ve portföy olaylarında bildirim almak istediğinizi tek tek seçin.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleSendTestNotif}
+              className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
+            >
+              <Send size={12} /> Test Et
+            </button>
+            <button
+              onClick={handleToggleMasterNotif}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                notifPrefs.enabled
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              {notifPrefs.enabled ? 'Açık' : 'Kapalı'}
+            </button>
+          </div>
+        </div>
+
+        {notifHint && (
+          <p className="text-[11px] text-amber-500 bg-amber-500/10 border border-amber-500/20 rounded-xl p-2.5">
+            {notifHint}
+          </p>
+        )}
+
+        <div className={`space-y-2 transition-opacity ${notifPrefs.enabled ? 'opacity-100' : 'opacity-45 pointer-events-none'}`}>
+          {NOTIF_ITEMS.map(item => {
+            const active = notifPrefs[item.key];
+            return (
+              <div
+                key={item.key}
+                onClick={() => handleToggleCategory(item.key)}
+                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 hover:border-sky-500/40 cursor-pointer flex items-center justify-between gap-3 transition"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-slate-900 dark:text-white">{item.title}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{item.desc}</div>
+                </div>
+                <div
+                  className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    active ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-700'
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                      active ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3. GitHub Auto-Updater Card */}
+      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-500">
               <Smartphone size={20} />
             </div>
             <div>
@@ -163,7 +418,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </a>
         </div>
 
-        {/* Main Updater Action Button */}
         <div className="flex flex-wrap items-center gap-3">
           {updateInfo?.hasUpdate ? (
             <button
@@ -198,7 +452,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           )}
         </div>
 
-        {/* Download Progress Bar (0% -> 100%) */}
         {(downloading || (progress && progress.percent > 0)) && (
           <div className="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
             <div className="flex items-center justify-between text-xs font-mono">
@@ -225,7 +478,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </div>
         )}
 
-        {/* Status Messages */}
         {updateInfo && !updateInfo.hasUpdate && !updateError && (
           <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2">
             <CheckCircle2 size={16} className="shrink-0" />
@@ -258,7 +510,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         )}
       </div>
 
-      {/* 2. Appearance & Audio */}
+      {/* 4. Appearance & Audio */}
       <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
         <h3 className="font-bold text-sm text-slate-900 dark:text-white">Görünüm & Ses</h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -293,56 +545,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               8-Bit Radyo
             </span>
             <span className="font-mono text-fuchsia-500">{radioEnabled ? 'Çalıyor' : 'Kapalı'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 3. Server & NVIDIA NIM Connection */}
-      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <Server size={18} className="text-sky-500" />
-            <div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">KocFin Sunucu & AI Bağlantısı</h3>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                APK veya mobil tarayıcıdan kendi ev sunucunuza (ör. port 8001) bağlanabilirsiniz. Boş bırakılırsa yerleşik simülasyon çalışır.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <form onSubmit={handleSaveServerUrl} className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="url"
-            value={serverUrl}
-            onChange={(e) => setServerUrl(e.target.value)}
-            placeholder="http://192.168.18.158:8001 (Opsiyonel)"
-            className="flex-1 bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3.5 py-2 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:border-sky-500"
-          />
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition"
-          >
-            Kaydet
-          </button>
-        </form>
-        {serverSavedMsg && <p className="text-xs text-emerald-500">{serverSavedMsg}</p>}
-
-        <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-3">
-          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-            <ShieldCheck size={16} className="text-emerald-500" />
-            <span>
-              NVIDIA NIM Nemotron:{' '}
-              <strong className={isConfigured ? 'text-emerald-500' : 'text-amber-500'}>
-                {isConfigured ? 'Canlı Bağlı' : 'Simülasyon Modu (API Key Gizli)'}
-              </strong>
-            </span>
-          </div>
-          <button
-            onClick={onOpenApiKeyModal}
-            className="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
-          >
-            <Key size={13} /> NIM API Ayarları
           </button>
         </div>
       </div>

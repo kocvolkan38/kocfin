@@ -54,8 +54,8 @@ interface FinancePortalProps {
   onToggleTheme: () => void;
   onToggleSfx: () => void;
   onToggleRadio: () => void;
-  onOpenApiKeyModal: () => void;
-  onServerUrlSaved: () => void;
+  onSaveApiKey: (apiKey: string, model: string) => Promise<boolean>;
+  onClearApiKey: () => void;
 }
 
 const WATCHLIST_KEY = 'kocfin_watchlist_v1';
@@ -78,8 +78,8 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
   onToggleTheme,
   onToggleSfx,
   onToggleRadio,
-  onOpenApiKeyModal,
-  onServerUrlSaved,
+  onSaveApiKey,
+  onClearApiKey,
 }) => {
   const [activeTab, setActiveTab] = useState<FinanceTab>('dashboard');
   const [marketFilter, setMarketFilter] = useState<'ALL' | 'BIST' | 'NASDAQ' | 'FON' | 'EMTIA' | 'WATCHLIST'>('ALL');
@@ -659,7 +659,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
             </div>
           )}
 
-          {/* TAB 5: SETTINGS & GITHUB AUTO-UPDATER */}
+          {/* TAB 5: SETTINGS, NOTIFICATIONS & GITHUB AUTO-UPDATER */}
           {activeTab === 'settings' && (
             <SettingsPanel
               isDarkTheme={isDarkTheme}
@@ -670,8 +670,8 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
               onToggleTheme={onToggleTheme}
               onToggleSfx={onToggleSfx}
               onToggleRadio={onToggleRadio}
-              onOpenApiKeyModal={onOpenApiKeyModal}
-              onServerUrlSaved={onServerUrlSaved}
+              onSaveApiKey={onSaveApiKey}
+              onClearApiKey={onClearApiKey}
             />
           )}
 
