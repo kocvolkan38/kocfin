@@ -1,45 +1,70 @@
 import React from 'react';
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import type { MarketPriceItem } from '../../types';
+import { STOCK_CATALOG } from '../../data/kocfinCatalog';
 
 interface MarketTickerProps {
   prices: Record<string, MarketPriceItem>;
-  onSelectSymbol?: (item: MarketPriceItem) => void;
+  onOpenStock: (symbol: string) => void;
+  onOpenCommodity?: (id: string) => void;
 }
 
-export const MarketTicker: React.FC<MarketTickerProps> = ({ prices, onSelectSymbol }) => {
-  const list = Object.values(prices).filter(p => p.market !== 'FX');
-  if (list.length === 0) return null;
+export const MarketTicker: React.FC<MarketTickerProps> = ({ prices, onOpenStock, onOpenCommodity }) => {
+  const bistItems = STOCK_CATALOG.filter(s => s.market === 'BIST').map(s => {
+    const live = prices[s.symbol];
+    return {
+      symbol: s.symbol,
+      price: live?.price ?? s.basePrice,
+      change: live?.change_pct ?? s.changePct,
+      currency: '₺',
+    };
+  });
 
-  return (
-    <div className="w-full bg-slate-950/95 border-b border-slate-800/80 overflow-x-auto no-scrollbar">
-      <div className="flex items-center gap-2 px-3 py-1.5 min-w-max">
-        {list.map((item) => {
-          const isUp = item.change_pct >= 0;
-          const cur = item.currency === 'USD' ? '$' : '₺';
+  const nasdaqItems = STOCK_CATALOG.filter(s => s.market === 'NASDAQ').map(s => {
+    const live = prices[s.symbol];
+    return {
+      symbol: s.symbol,
+      price: live?.price ?? s.basePrice,
+      change: live?.change_pct ?? s.changePct,
+      currency: '$',
+    };
+  });
+
+  const renderStrip = (label: string, color: string, items: typeof bistItems, isCommodity = false) => (
+    <div className="flex items-center gap-2 px-3 py-1 border-b border-slate-200/70 dark:border-slate-800/80 overflow-x-auto no-scrollbar">
+      <span className={`text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${color}`}>
+        {label}
+      </span>
+      <div className="flex items-center gap-2 min-w-max">
+        {items.map(it => {
+          const up = it.change >= 0;
           return (
             <button
-              key={item.symbol}
-              onClick={() => onSelectSymbol?.(item)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-[11px] font-mono transition shrink-0"
+              key={it.symbol}
+              onClick={() => (isCommodity ? onOpenCommodity?.(it.symbol) : onOpenStock(it.symbol))}
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-900 hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-800 text-[11px] font-mono transition shrink-0"
             >
-              <span className="text-[9px] px-1 py-0.5 rounded bg-slate-800 text-slate-400 font-bold">
-                {item.market}
+              <span className="font-bold text-slate-900 dark:text-white">{it.symbol}</span>
+              <span className="text-slate-600 dark:text-slate-300">
+                {it.currency}
+                {it.price.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}
               </span>
-              <span className="font-bold text-white">{item.symbol}</span>
-              <span className="text-slate-200">
-                {cur}
-                {item.price.toLocaleString('tr-TR', { maximumFractionDigits: item.price < 10 ? 4 : 2 })}
-              </span>
-              <span className={`flex items-center gap-0.5 font-bold ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
-                {isUp ? <TrendingUp size={11} /> : <TrendingDown size={11} />}
-                {isUp ? '+' : ''}
-                {item.change_pct.toFixed(2)}%
+              <span className={`flex items-center gap-0.5 font-bold ${up ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                {up ? <TrendingUp size={10} /> : <TrendingDown size={10} />}
+                {up ? '+' : ''}
+                {it.change.toFixed(2)}%
               </span>
             </button>
           );
         })}
       </div>
+    </div>
+  );
+
+  return (
+    <div className="w-full bg-white/95 dark:bg-slate-950/95">
+      {renderStrip('BİST', 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30', bistItems)}
+      {renderStrip('NASDAQ', 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30', nasdaqItems)}
     </div>
   );
 };

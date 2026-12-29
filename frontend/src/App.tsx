@@ -16,9 +16,13 @@ import { soundEngine } from './utils/sound';
 import { getLocalNimModel, isNativeAndroid, setLocalNimKey, setLocalNimModel } from './config/appMeta';
 import { generateDirectNimAnalysis, hasLocalNimKey } from './services/directNimClient';
 import {
+  clearNotificationHistory,
   emitAppNotification,
+  loadNotificationHistory,
+  subscribeNotificationRoutes,
   subscribeNotificationToasts,
   type AppNotificationItem,
+  type NotificationRoute,
 } from './services/notifications';
 import {
   buildIstanbulClock,
@@ -96,8 +100,10 @@ export const App: React.FC = () => {
   const [newsFeed, setNewsFeed] = useState<FinbertNewsItem[]>([]);
   const [portfolioBeta, setPortfolioBeta] = useState<number>(1.08);
 
-  // In-App Notification Toast
+  // In-App Notification Toast + History + Deep-Link Route
   const [activeToast, setActiveToast] = useState<AppNotificationItem | null>(null);
+  const [notificationHistory, setNotificationHistory] = useState<AppNotificationItem[]>(() => loadNotificationHistory());
+  const [pendingRoute, setPendingRoute] = useState<NotificationRoute | null>(null);
 
   // Phase 1: Camera state
   const [camera, setCamera] = useState<CameraSnapshot>({ zoom: 2, panX: 0, panY: 0, followAgentId: null });
@@ -121,12 +127,32 @@ export const App: React.FC = () => {
   const [sfxEnabled, setSfxEnabled] = useState(false);
   const [radioEnabled, setRadioEnabled] = useState(false);
 
-  // Subscribe to notification toasts
-  useEffect(() => {
-    return subscribeNotificationToasts((item) => {
-      setActiveToast(item);
-    });
+  const handleNavigateFromNotification = useCallback((route: NotificationRoute) => {
+    if (route.tab === 'pixel') {
+      if (route.agentId) setPendingFocusAgentId(route.agentId);
+      setActiveView('pixel');
+      return;
+    }
+    setIsEditorOpen(false);
+    engineRef.current?.setEditorMode(false);
+    setActiveView('finance');
+    setPendingRoute(route);
   }, []);
+
+  // Subscribe to notification toasts & Android/Web deep-link notification taps
+  useEffect(() => {
+    const unsubToast = subscribeNotificationToasts((item) => {
+      setActiveToast(item);
+      setNotificationHistory(loadNotificationHistory());
+    });
+    const unsubRoute = subscribeNotificationRoutes((route) => {
+      handleNavigateFromNotification(route);
+    });
+    return () => {
+      unsubToast();
+      unsubRoute();
+    };
+  }, [handleNavigateFromNotification]);
 
   useEffect(() => {
     if (!activeToast) return;
@@ -145,7 +171,9 @@ export const App: React.FC = () => {
         emitAppNotification(
           'portfolioAdd',
           `💼 Portföye Eklendi: ${h.symbol}`,
-          `${h.name} (${h.market}) portföye %${h.weight} ağırlıkla eklendi.`
+          `${h.name} (${h.market}) portföye %${h.weight} ağırlıkla eklendi.`,
+          false,
+          { tab: 'portfolio' }
         );
       }
     }
@@ -154,7 +182,9 @@ export const App: React.FC = () => {
         emitAppNotification(
           'portfolioRemove',
           `📤 Portföyden Çıkarıldı: ${oldSym}`,
-          `${oldSym} pozisyonu kapatılarak portföyden çıkarıldı.`
+          `${oldSym} pozisyonu kapatılarak portföyden çıkarıldı.`,
+          false,
+          { tab: 'portfolio' }
         );
       }
     }
@@ -175,10 +205,18 @@ export const App: React.FC = () => {
     const key = symbol.toUpperCase();
     const prev = signalMapRef.current[key];
     if (prev && prev !== mapped) {
+      const targetRoute: NotificationRoute =
+        key === 'GTL' || key === 'PPZ' || key === 'TI1' || key === 'TI3' || key === 'MAC' || key === 'TETYL'
+          ? { tab: 'fund', code: key }
+          : key.includes('ALTIN') || key.includes('BRENT') || key.includes('GÜMÜŞ') || key === 'WTI' || key === 'BAKIR'
+          ? { tab: 'commodity', id: key }
+          : { tab: 'stock', symbol: key };
       emitAppNotification(
         'signalChanges',
         `🔄 Sinyal Değişimi: ${key} (${prev} → ${mapped})`,
-        `${agentName}, ${key} için sinyalini ${prev} yönünden ${mapped} yönüne güncelledi.`
+        `${agentName}, ${key} için sinyalini ${prev} yönünden ${mapped} yönüne güncelledi.`,
+        false,
+        targetRoute
       );
     }
     signalMapRef.current[key] = mapped;
@@ -382,10 +420,18 @@ export const App: React.FC = () => {
             const newPrice = Number((next[pick].price * (1 + deltaPct / 100)).toFixed(next[pick].price < 10 ? 4 : 2));
             const newChg = Number((next[pick].change_pct + deltaPct).toFixed(2));
             if (Math.abs(newChg) >= 2.5 && Math.abs(next[pick].change_pct) < 2.5) {
+              const targetRoute: NotificationRoute =
+                next[pick].market === 'EMTIA'
+                  ? { tab: 'commodity', id: pick }
+                  : next[pick].market === 'FON'
+                  ? { tab: 'fund', code: pick }
+                  : { tab: 'stock', symbol: pick };
               emitAppNotification(
                 'priceAlerts',
                 `📈 Fiyat Hareketi: ${pick}`,
-                `${next[pick].name} ${newChg >= 0 ? '+' : ''}%${newChg} seviyesine ulaştı.`
+                `${next[pick].name} ${newChg >= 0 ? '+' : ''}%${newChg} seviyesine ulaştı.`,
+                false,
+                targetRoute
               );
             }
             next[pick] = { ...next[pick], price: newPrice, change_pct: newChg };
@@ -405,7 +451,9 @@ export const App: React.FC = () => {
           emitAppNotification(
             'breakingNews',
             `📰 Yeni Haber [${item.market.toUpperCase()}]`,
-            `${item.headline} (FinBERT: ${item.sentiment.toUpperCase()} %${Math.round(item.score * 100)})`
+            `${item.headline} (FinBERT: ${item.sentiment.toUpperCase()} %${Math.round(item.score * 100)})`,
+            false,
+            { tab: 'news' }
           );
           setLogs(prev => [
             { id: `d-news-${Date.now()}`, timestamp: ts, agent_id: 'mujde', agent_name: 'Müjde', category: 'SICAK HABER', message: `${target.toUpperCase()} masasına ulaştırıldı: ${item.headline}` },
@@ -465,7 +513,9 @@ export const App: React.FC = () => {
           emitAppNotification(
             'volkanDecisions',
             `Volkan: ${dec.badge.symbol} ${dec.badge.text}`,
-            dec.message
+            dec.message,
+            false,
+            { tab: 'portfolio' }
           );
           setLogs(prev => [
             { id: `d-dec-${Date.now()}`, timestamp: ts, agent_id: 'volkan', agent_name: 'Volkan', category: dec.badge.type === 'APPROVED' ? 'PORTFÖY ONAY' : 'PORTFÖY RET', message: dec.message },
@@ -575,7 +625,9 @@ export const App: React.FC = () => {
               emitAppNotification(
                 'breakingNews',
                 `📰 Yeni Haber [${String(data.target_market || '').toUpperCase()}]`,
-                data.headline
+                data.headline,
+                false,
+                { tab: 'news' }
               );
               setLogs(prev => [
                 {
@@ -634,7 +686,9 @@ export const App: React.FC = () => {
                 emitAppNotification(
                   'volkanDecisions',
                   `Volkan: ${data.decision_badge.symbol} ${data.decision_badge.text}`,
-                  data.message || data.decision_badge.reason || 'Portföy kararı güncellendi.'
+                  data.message || data.decision_badge.reason || 'Portföy kararı güncellendi.',
+                  false,
+                  { tab: 'portfolio' }
                 );
               }
               if (data.thoughts) updateThoughts(data.thoughts);
@@ -750,7 +804,7 @@ export const App: React.FC = () => {
   const handleDispatchNews = async (headline: string, market: string, impact: string) => {
     const targetAgent = market === 'bist' ? 'cengiz' : market === 'nasdaq' ? 'asuman' : market === 'emtia' ? 'demir' : 'dogan';
     engineRef.current?.triggerNewsDelivery(targetAgent, headline);
-    emitAppNotification('breakingNews', `📰 Yeni Haber [${market.toUpperCase()}]`, headline);
+    emitAppNotification('breakingNews', `📰 Yeni Haber [${market.toUpperCase()}]`, headline, false, { tab: 'news' });
 
     if (isDemoMode || isNativeAndroid()) {
       const sent = impact === 'negatif' ? 'negative' : impact === 'pozitif' ? 'positive' : 'neutral';
@@ -907,8 +961,12 @@ export const App: React.FC = () => {
 
   return (
     <div className={`min-h-screen ${isDarkTheme ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'} relative`}>
-      {/* Global In-App Notification Toast */}
-      <NotificationToast toast={activeToast} onClose={() => setActiveToast(null)} />
+      {/* Global In-App Notification Toast (Clickable -> Deep-Links to Target Page!) */}
+      <NotificationToast
+        toast={activeToast}
+        onClose={() => setActiveToast(null)}
+        onNavigate={handleNavigateFromNotification}
+      />
 
       {/* 1. Primary KocFin Web Finance Portal */}
       <div className={activeView === 'finance' ? 'block' : 'hidden'}>
@@ -918,15 +976,27 @@ export const App: React.FC = () => {
           agents={agentsSnapshot}
           logs={logs}
           newsFeed={newsFeed}
+          notificationHistory={notificationHistory}
           clockSchedule={clockSchedule}
+          pendingRoute={pendingRoute}
           isDarkTheme={isDarkTheme}
           isConfigured={isConfigured}
           isDemoMode={isDemoMode}
           sfxEnabled={sfxEnabled}
           radioEnabled={radioEnabled}
+          onConsumePendingRoute={() => setPendingRoute(null)}
           onWatchAgents={handleWatchAgents}
           onRunAnalysis={handleRunAgentAnalysis}
           onDispatchNews={handleDispatchNews}
+          onTriggerAutonomousScan={() => {
+            engineRef.current?.triggerTeamHuddle('Volkan otonom portföy taraması başlattı!');
+            handleRunAgentAnalysis('volkan', 'PORTFÖY', 'Tüm piyasalar için otonom portföy taraması yap.');
+          }}
+          onNavigateFromNotification={handleNavigateFromNotification}
+          onClearNotifications={() => {
+            clearNotificationHistory();
+            setNotificationHistory([]);
+          }}
           onToggleTheme={() => setIsDarkTheme(prev => !prev)}
           onToggleSfx={() => {
             const next = !sfxEnabled;

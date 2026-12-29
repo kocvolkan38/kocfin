@@ -22,7 +22,36 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "KocFinNotifications")
 public class KocFinNotificationsPlugin extends Plugin {
     private static final String CHANNEL_ID = "kocfin_alerts";
+    private static final String EXTRA_ROUTE = "kocfin_route_json";
     private static final int REQ_CODE_NOTIF = 4201;
+
+    private String pendingRouteJson = null;
+
+    @Override
+    public void load() {
+        super.load();
+        if (getActivity() != null && getActivity().getIntent() != null) {
+            String route = getActivity().getIntent().getStringExtra(EXTRA_ROUTE);
+            if (route != null && !route.isEmpty()) {
+                pendingRouteJson = route;
+                getActivity().getIntent().removeExtra(EXTRA_ROUTE);
+            }
+        }
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        if (intent == null) return;
+        String route = intent.getStringExtra(EXTRA_ROUTE);
+        if (route != null && !route.isEmpty()) {
+            intent.removeExtra(EXTRA_ROUTE);
+            pendingRouteJson = route;
+            JSObject ev = new JSObject();
+            ev.put("routeJson", route);
+            notifyListeners("notificationTapped", ev, true);
+        }
+    }
 
     private void ensureChannel(Context ctx) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -38,6 +67,14 @@ public class KocFinNotificationsPlugin extends Plugin {
                 nm.createNotificationChannel(ch);
             }
         }
+    }
+
+    @PluginMethod
+    public void getPendingRoute(PluginCall call) {
+        JSObject res = new JSObject();
+        res.put("routeJson", pendingRouteJson);
+        pendingRouteJson = null;
+        call.resolve(res);
     }
 
     @PluginMethod
@@ -84,9 +121,12 @@ public class KocFinNotificationsPlugin extends Plugin {
         int id = call.getInt("id", (int) (System.currentTimeMillis() % 100000));
         String title = call.getString("title", "KocFin Bildirimi");
         String body = call.getString("body", "");
+        String routeJson = call.getString("routeJson", "{\"tab\":\"dashboard\"}");
 
         Intent openIntent = new Intent(ctx, MainActivity.class);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        openIntent.putExtra(EXTRA_ROUTE, routeJson);
+
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;

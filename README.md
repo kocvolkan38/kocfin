@@ -19,9 +19,11 @@ Web panelindeki **Model Portföy**, 6 AI ajan (**Volkan, Cengiz, Asuman, Doğan,
 
 ## ✨ Öne Çıkan Özellikler
 
-* **Birleşik Finans Paneli + Arkaplan Pixel-Art Ofis:**
-  * **Genel Bakış, AI Model Portföy, Piyasalar (BIST / NASDAQ / TEFAS / Emtia / İzleme Listesi), FinBERT Haber Akışı ve Ayarlar** sekmeleri.
+* **Tam Klasik KocFin Web Arayüzü + Arkaplan Pixel-Art Ofis (v3.0.0):**
+  * Resmi KocFin logosu, üstte çift şerit akan **BİST & NASDAQ Ticker** bandı.
+  * **Genel Bakış, AI Model Portföy (GTL Sıfır-Nakit Kalkanı + 24s Anti-Churn + İşlem Geçmişi), BIST & NASDAQ Hisseleri + TradingView Lightweight Charts Mum Grafikleri + Teknik İndikatörler, TEFAS & Banka Fonları + Eylül 2026 SPK Fon Risk Analizi, Emtialar, İzleme Listesi, FinBERT Haberler, İndikatörler Rehberi, Bildirimler Merkezi, Sürüm Geçmişi ve Ayarlar**.
   * Tek tıkla **"Ajanları İzle"** ile tam ekran 2D Pixel-Art Trading Floor'a geçiş ve **"← Finans Paneli"** ile anında geri dönüş.
+* **Bildirim Deep-Link Yönlendirmesi:** Android durum çubuğu bildirimi, tarayıcı bildirimi, uygulama içi toast veya Bildirimler Merkezi'nden herhangi bir bildirime dokununca doğrudan ilgili **Hisse Detay, TEFAS Fon, Emtia, Model Portföy veya Haber** sayfası açılır.
 * **Mobil & APK Öncelikli Tam Ekran Deneyimi:**
   * Dikey (portrait) ekranda pixel-art ofis tam ekran çalışır; parmakla kaydırarak (pan) ve pinch-zoom ile gezinebilirsiniz.
   * Herhangi bir ajana dokunduğunuzda kamera yürürken ajanı otomatik takip eder (`cameraFollow`).

@@ -1,12 +1,7 @@
 /**
- * Configurable Notification Engine (Android Native + Web Notification + In-App Toast + History)
- * Users can independently toggle each alert category in Settings:
- * - breakingNews: Yeni sıcak haberler (FinBERT)
- * - signalChanges: Sinyal değişimleri (AL -> SAT, TUT -> AL vb.)
- * - portfolioAdd: Portföye yeni enstrüman eklenmesi / alım
- * - portfolioRemove: Portföyden enstrüman çıkarılması / satış
- * - volkanDecisions: Volkan portföy onay / ret / 24s kural kararları
- * - priceAlerts: Sert fiyat hareketleri (±%2+)
+ * Configurable Notification Engine with Deep-Link Routing (Android Native + Web + Toast + History)
+ * Tapping ANY notification (Android status bar, browser notification, in-app toast, or history item)
+ * navigates directly to the relevant KocFin page (Stock Detail, Fund Detail, Commodity, Model Portfolio, News, or Pixel Office).
  */
 
 import { registerPlugin } from '@capacitor/core';
@@ -19,6 +14,16 @@ export type NotificationCategory =
   | 'portfolioRemove'
   | 'volkanDecisions'
   | 'priceAlerts';
+
+export type NotificationRoute =
+  | { tab: 'dashboard' }
+  | { tab: 'portfolio' }
+  | { tab: 'stock'; symbol: string }
+  | { tab: 'fund'; code: string }
+  | { tab: 'commodity'; id: string }
+  | { tab: 'news' }
+  | { tab: 'markets'; market?: 'BIST' | 'NASDAQ' }
+  | { tab: 'pixel'; agentId?: string };
 
 export interface NotificationPreferences {
   enabled: boolean;
@@ -36,17 +41,24 @@ export interface AppNotificationItem {
   title: string;
   body: string;
   timestamp: string;
+  route: NotificationRoute;
   read?: boolean;
 }
 
 interface KocFinNotificationsPlugin {
   requestPermission(): Promise<{ granted: boolean }>;
-  notify(options: { id: number; title: string; body: string; channel?: string }): Promise<{ sent: boolean }>;
+  notify(options: { id: number; title: string; body: string; channel?: string; routeJson?: string }): Promise<{ sent: boolean }>;
+  getPendingRoute(): Promise<{ routeJson?: string | null }>;
+  addListener(
+    eventName: 'notificationTapped',
+    listenerFunc: (event: { routeJson?: string }) => void
+  ): Promise<{ remove: () => Promise<void> }>;
 }
 
 const NativeNotify = registerPlugin<KocFinNotificationsPlugin>('KocFinNotifications');
 
 const PREFS_KEY = 'kocfin_notification_prefs_v1';
+const HISTORY_KEY = 'kocfin_notification_history_v1';
 
 export const DEFAULT_NOTIFICATION_PREFS: NotificationPreferences = {
   enabled: true,
@@ -72,7 +84,34 @@ export function saveNotificationPrefs(prefs: NotificationPreferences) {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
   } catch {
-    // ignore storage errors
+    // ignore
+  }
+}
+
+export function loadNotificationHistory(): AppNotificationItem[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function appendNotificationHistory(item: AppNotificationItem) {
+  try {
+    const prev = loadNotificationHistory();
+    const next = [item, ...prev].slice(0, 60);
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearNotificationHistory() {
+  try {
+    localStorage.removeItem(HISTORY_KEY);
+  } catch {
+    // ignore
   }
 }
 
@@ -99,23 +138,57 @@ export async function requestNotificationPermission(): Promise<boolean> {
 }
 
 type ToastListener = (item: AppNotificationItem) => void;
+type RouteListener = (route: NotificationRoute) => void;
+
 const toastListeners = new Set<ToastListener>();
+const routeListeners = new Set<RouteListener>();
 let notifCounter = 1000;
+let nativeBridgeInitialized = false;
 
 export function subscribeNotificationToasts(fn: ToastListener): () => void {
   toastListeners.add(fn);
   return () => toastListeners.delete(fn);
 }
 
-/**
- * Emits a notification if the master switch and the specific category toggle are enabled.
- * Fires native Android system notification, browser Notification (if granted), and in-app toast.
- */
+export function subscribeNotificationRoutes(fn: RouteListener): () => void {
+  routeListeners.add(fn);
+
+  // Wire native Android notification tap listener + check cold-start pending route once
+  if (isNativeAndroid() && !nativeBridgeInitialized) {
+    nativeBridgeInitialized = true;
+    NativeNotify.addListener('notificationTapped', (ev) => {
+      if (!ev?.routeJson) return;
+      try {
+        const parsed = JSON.parse(ev.routeJson) as NotificationRoute;
+        routeListeners.forEach(cb => cb(parsed));
+      } catch {
+        // ignore invalid json
+      }
+    }).catch(() => {});
+
+    NativeNotify.getPendingRoute()
+      .then((res) => {
+        if (res?.routeJson) {
+          const parsed = JSON.parse(res.routeJson) as NotificationRoute;
+          routeListeners.forEach(cb => cb(parsed));
+        }
+      })
+      .catch(() => {});
+  }
+
+  return () => routeListeners.delete(fn);
+}
+
+export function dispatchNotificationRoute(route: NotificationRoute) {
+  routeListeners.forEach(fn => fn(route));
+}
+
 export async function emitAppNotification(
   category: NotificationCategory,
   title: string,
   body: string,
-  force = false
+  force = false,
+  route: NotificationRoute = { tab: 'dashboard' }
 ): Promise<AppNotificationItem | null> {
   const prefs = loadNotificationPrefs();
   if (!force && (!prefs.enabled || !prefs[category])) {
@@ -128,12 +201,12 @@ export async function emitAppNotification(
     title,
     body,
     timestamp: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+    route,
   };
 
-  // 1. In-app toast + notification history listeners
+  appendNotificationHistory(item);
   toastListeners.forEach(fn => fn(item));
 
-  // 2. Native Android system status-bar notification
   if (isNativeAndroid()) {
     try {
       notifCounter = (notifCounter + 1) % 900000;
@@ -142,14 +215,19 @@ export async function emitAppNotification(
         title,
         body,
         channel: category,
+        routeJson: JSON.stringify(route),
       });
     } catch {
-      // ignore if permission not granted
+      // ignore
     }
   } else if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-    // 3. Web Browser Notification
     try {
-      new Notification(title, { body });
+      const n = new Notification(title, { body });
+      n.onclick = () => {
+        window.focus();
+        dispatchNotificationRoute(route);
+        n.close();
+      };
     } catch {
       // ignore
     }

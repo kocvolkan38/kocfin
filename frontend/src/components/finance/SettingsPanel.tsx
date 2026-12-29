@@ -156,9 +156,10 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
     await requestNotificationPermission();
     await emitAppNotification(
       'signalChanges',
-      'KocFin Test Bildirimi',
-      'THYAO sinyali TUT → AL yönüne döndü! Bildirim sistemi aktif.',
-      true
+      'KocFin Test Bildirimi • THYAO',
+      'THYAO sinyali TUT → AL yönüne döndü! Detay sayfasını açmak için dokunun.',
+      true,
+      { tab: 'stock', symbol: 'THYAO' }
     );
   };
 
