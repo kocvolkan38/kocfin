@@ -28,6 +28,25 @@ public class AppUpdaterPlugin extends Plugin {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        final String url = call.getString("url", "");
+        if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            call.reject("Geçersiz URL adresi.");
+            return;
+        }
+        try {
+            Intent viewIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            viewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(viewIntent);
+            JSObject res = new JSObject();
+            res.put("opened", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("Tarayıcı açılamadı: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
     public void downloadAndInstall(PluginCall call) {
         final String downloadUrl = call.getString("url");
         final String rawName = call.getString("fileName", "KocFin-update.apk");

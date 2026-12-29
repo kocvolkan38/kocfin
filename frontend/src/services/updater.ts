@@ -27,6 +27,7 @@ export interface DownloadProgressEvent {
 }
 
 interface AppUpdaterPlugin {
+  openExternalUrl(options: { url: string }): Promise<{ opened?: boolean }>;
   downloadAndInstall(options: { url: string; fileName?: string }): Promise<{ installed?: boolean; status?: string }>;
   addListener(
     eventName: 'downloadProgress',
@@ -35,6 +36,28 @@ interface AppUpdaterPlugin {
 }
 
 const AppUpdater = registerPlugin<AppUpdaterPlugin>('AppUpdater');
+
+/**
+ * Opens an external URL cleanly on both Android APK (native ACTION_VIEW Intent -> Chrome/default browser)
+ * and Web browsers (window.open).
+ */
+export async function openExternalUrl(rawUrl?: string | null): Promise<void> {
+  const url = (rawUrl || '').trim();
+  if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) return;
+
+  if (isNativeAndroid()) {
+    try {
+      await AppUpdater.openExternalUrl({ url });
+      return;
+    } catch {
+      // fall back to window.open
+    }
+  }
+  const win = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!win) {
+    window.location.href = url;
+  }
+}
 
 export function compareSemver(a: string, b: string): number {
   const parse = (v: string) =>

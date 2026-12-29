@@ -655,7 +655,11 @@ export async function fetchLiveFinanceNews(): Promise<FinbertNewsItem[]> {
       const nodes = Array.from(doc.querySelectorAll('item')).slice(0, 7);
       for (const node of nodes) {
         const title = stripHtmlTags(node.querySelector('title')?.textContent || '');
-        const link = (node.querySelector('link')?.textContent || '').trim();
+        let link = stripHtmlTags(node.querySelector('link')?.textContent || '').trim();
+        if (!link || !/^https?:\/\//i.test(link)) {
+          const guid = stripHtmlTags(node.querySelector('guid')?.textContent || '').trim();
+          if (/^https?:\/\//i.test(guid)) link = guid;
+        }
         const rawDesc = stripHtmlTags(node.querySelector('description')?.textContent || '');
         const pubDateRaw = (node.querySelector('pubDate')?.textContent || '').trim();
         const key = title.toLowerCase().slice(0, 60);

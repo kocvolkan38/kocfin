@@ -50,6 +50,7 @@ import {
 } from '../../data/kocfinCatalog';
 import type { AppNotificationItem, NotificationRoute } from '../../services/notifications';
 import { fetchLiveCandles, getCachedCandles, type LiveTefasFundQuote } from '../../services/liveMarketService';
+import { openExternalUrl } from '../../services/updater';
 import { MarketTicker } from './MarketTicker';
 import { SettingsPanel } from './SettingsPanel';
 import { StockDetailView } from './StockDetailView';
@@ -822,29 +823,35 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
                       </button>
                     </div>
 
-                    {/* Prominent Clickable Original Source Link */}
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-bold uppercase text-slate-400">Orijinal Haber Kaynağı</div>
-                        <a
-                          href={selectedNews.link && selectedNews.link !== '#' ? selectedNews.link : 'https://www.bloomberght.com/piyasalar'}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-xs font-mono text-sky-500 hover:underline truncate block"
-                        >
-                          {selectedNews.link && selectedNews.link !== '#' ? selectedNews.link : 'https://www.bloomberght.com/piyasalar'}
-                        </a>
-                      </div>
-                      <a
-                        href={selectedNews.link && selectedNews.link !== '#' ? selectedNews.link : 'https://www.bloomberght.com/piyasalar'}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs inline-flex items-center justify-center gap-2 shadow-lg shadow-sky-900/25 transition shrink-0"
-                      >
-                        <span>Kaynağa Git ({selectedNews.source || 'Haber Sitesi'})</span>
-                        <ExternalLink size={14} />
-                      </a>
-                    </div>
+                    {/* Prominent Clickable Original Source Link (Native Android Browser Intent + Web) */}
+                    {(() => {
+                      const targetUrl =
+                        selectedNews.link && /^https?:\/\//i.test(selectedNews.link)
+                          ? selectedNews.link
+                          : 'https://www.bloomberght.com/piyasalar';
+                      return (
+                        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-bold uppercase text-slate-400">Orijinal Haber Kaynağı</div>
+                            <button
+                              type="button"
+                              onClick={() => openExternalUrl(targetUrl)}
+                              className="text-left text-xs font-mono text-sky-500 hover:underline truncate block max-w-full"
+                            >
+                              {targetUrl}
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openExternalUrl(targetUrl)}
+                            className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 active:scale-95 text-white font-bold text-xs inline-flex items-center justify-center gap-2 shadow-lg shadow-sky-900/25 transition shrink-0"
+                          >
+                            <span>Kaynağa Git ({selectedNews.source || 'Haber Sitesi'})</span>
+                            <ExternalLink size={14} />
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </article>
                 </div>
               ) : (
