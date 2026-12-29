@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 
 from nemotron import NemotronService, DEFAULT_MODEL
 from finbert_service import finbert_service
-from market_service import analyze_instrument, fetch_ohlc_candles, fetch_rss_news, calculate_composite_score, yahoo_client
+from market_service import analyze_instrument, fetch_live_tefas_funds, fetch_ohlc_candles, fetch_rss_news, fetch_tefas_fund_candles, calculate_composite_score, yahoo_client
 
 load_dotenv()
 
@@ -106,9 +106,11 @@ REAL_MARKET_PRICES = {
     "WTI": {"symbol": "WTI", "name": "WTI Ham Petrol", "market": "EMTIA", "price": 80.88, "currency": "USD", "change_pct": 1.24, "bid": 80.80, "ask": 80.88},
     "BAKIR": {"symbol": "BAKIR", "name": "Bakır (COMEX)", "market": "EMTIA", "price": 5.4965, "currency": "USD", "change_pct": 1.88, "bid": 5.4900, "ask": 5.4965},
     "USDTRY": {"symbol": "USDTRY", "name": "Dolar / Türk Lirası", "market": "FX", "price": 51.6742, "currency": "TRY", "change_pct": 0.05, "bid": 51.6225, "ask": 51.6742},
-    "GTL": {"symbol": "GTL", "name": "Garanti Portföy Para Piyasası Fonu", "market": "FON", "price": 0.1398, "currency": "TRY", "change_pct": 0.12, "bid": 0.1398, "ask": 0.1398},
-    "PPZ": {"symbol": "PPZ", "name": "Azimut Portföy Para Piyasası Fonu", "market": "FON", "price": 4.8215, "currency": "TRY", "change_pct": 0.12, "bid": 4.8215, "ask": 4.8215},
-    "TI3": {"symbol": "TI3", "name": "İş Portföy Teknoloji Karma Fonu", "market": "FON", "price": 3.4520, "currency": "TRY", "change_pct": 1.40, "bid": 3.4520, "ask": 3.4520}
+    "GTL": {"symbol": "GTL", "name": "Garanti Portföy Birinci Para Piyasası Fonu", "market": "FON", "price": 0.152538, "currency": "TRY", "change_pct": 0.093, "bid": 0.152538, "ask": 0.152538},
+    "PPZ": {"symbol": "PPZ", "name": "Azimut Portföy Para Piyasası Fonu", "market": "FON", "price": 7.470808, "currency": "TRY", "change_pct": 0.10, "bid": 7.470808, "ask": 7.470808},
+    "TI1": {"symbol": "TI1", "name": "İş Portföy Para Piyasası (TL) Fonu", "market": "FON", "price": 1888.989799, "currency": "TRY", "change_pct": 0.093, "bid": 1888.989799, "ask": 1888.989799},
+    "TI3": {"symbol": "TI3", "name": "İş Portföy İştirakleri Endeksi Hisse Fonu", "market": "FON", "price": 0.090239, "currency": "TRY", "change_pct": -0.127, "bid": 0.090239, "ask": 0.090239},
+    "MAC": {"symbol": "MAC", "name": "Marmara Capital Hisse Senedi Fonu", "market": "FON", "price": 0.566611, "currency": "TRY", "change_pct": -0.90, "bid": 0.566611, "ask": 0.566611}
 }
 
 # Agent Real-time Thoughts Engine
@@ -401,6 +403,7 @@ class AnalyzePayload(BaseModel):
     agent_id: str
     symbol: Optional[str] = None
     custom_prompt: Optional[str] = None
+    is_held: Optional[bool] = None
 
 class NewsDispatchPayload(BaseModel):
     headline: str
@@ -503,12 +506,27 @@ def get_status():
 def get_prices():
     return REAL_MARKET_PRICES
 
+@app.get("/api/funds")
+def get_tefas_funds():
+    """Returns real live TEFAS fund NAV prices, daily %, AUM, investors, and 1m/3m/1y returns."""
+    funds = fetch_live_tefas_funds()
+    return {"source": "tefas" if funds else "fallback", "funds": funds}
+
 @app.get("/api/candles/{symbol}")
 def get_candles(symbol: str, range: str = "3mo"):
-    """Returns real daily OHLC candles from Yahoo Finance for Lightweight Charts."""
-    candles = fetch_ohlc_candles(symbol, range_str=range)
+    """Returns real daily OHLC candles from Yahoo Finance or official TEFAS API for Lightweight Charts."""
+    upper = symbol.strip().upper()
+    if upper in ("GTL", "PPZ", "TI1", "TI3", "MAC"):
+        candles = fetch_tefas_fund_candles(upper, range_str=range)
+        return {
+            "symbol": upper,
+            "range": range,
+            "source": "tefas" if candles else "none",
+            "candles": candles,
+        }
+    candles = fetch_ohlc_candles(upper, range_str=range)
     return {
-        "symbol": symbol.upper(),
+        "symbol": upper,
         "range": range,
         "source": "yahoo" if candles else "none",
         "candles": candles,
@@ -635,10 +653,16 @@ def get_logs():
 @app.post("/api/analyze")
 def trigger_analysis(payload: AnalyzePayload):
     agent_id = payload.agent_id.lower()
+    held_syms = {h["symbol"].upper() for h in portfolio_state.get("top_holdings", [])}
+    sym_upper = payload.symbol.strip().upper() if payload.symbol else None
+    is_held_flag = payload.is_held if payload.is_held is not None else (
+        (sym_upper in held_syms) if sym_upper and sym_upper != "PORTFÖY" else None
+    )
     res = nemotron.generate_analysis(
         agent_id=agent_id,
         context=f"Sembol: {payload.symbol}" if payload.symbol else "Genel piyasa değerlendirmesi",
-        user_prompt=payload.custom_prompt
+        user_prompt=payload.custom_prompt,
+        is_held=is_held_flag
     )
     
     agent_names = {
@@ -1074,6 +1098,25 @@ async def market_sync_loop():
                     "bid": round(gram_gumus * 0.997, 2),
                     "ask": gram_gumus
                 }
+
+            # 3. Sync real live TEFAS fund prices into REAL_MARKET_PRICES
+            try:
+                live_funds = fetch_live_tefas_funds()
+                for fcode, fdata in live_funds.items():
+                    fp = fdata.get("price")
+                    if fp and fp > 0:
+                        REAL_MARKET_PRICES[fcode] = {
+                            "symbol": fcode,
+                            "name": fdata.get("name") or REAL_MARKET_PRICES.get(fcode, {}).get("name") or fcode,
+                            "market": "FON",
+                            "price": fp,
+                            "currency": "TRY",
+                            "change_pct": fdata.get("dailyChangePct", 0.0),
+                            "bid": fp,
+                            "ask": fp,
+                        }
+            except Exception:
+                pass
 
             # Update Portfolio Holdings Valuation based on live prices
             holdings_total = 0.0

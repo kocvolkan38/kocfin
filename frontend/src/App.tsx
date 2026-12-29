@@ -10,6 +10,7 @@ import { OfficeDialogBar } from './components/OfficeDialogBar';
 import { CharacterCustomizerModal } from './components/CharacterCustomizerModal';
 import { LayoutEditorToolbar } from './components/LayoutEditorToolbar';
 import { FinancePortal } from './components/finance/FinancePortal';
+import type { AutonomousScanReport } from './components/finance/ModelPortfolioView';
 import { NotificationToast } from './components/NotificationToast';
 import { cloneLayout, createDefaultLayout } from './game/layout/defaultLayout';
 import { soundEngine } from './utils/sound';
@@ -35,8 +36,15 @@ import {
   generateDemoAnalysis,
   generateDemoDecision,
 } from './services/demoSimulator';
-import { fetchLiveMarketQuotes } from './services/liveMarketService';
-import { INITIAL_PORTFOLIO_TXS, type PortfolioTx } from './data/kocfinCatalog';
+import { fetchLiveMarketQuotes, fetchLiveTefasFunds, type LiveTefasFundQuote } from './services/liveMarketService';
+import {
+  buildHistoricalCandles,
+  COMMODITIES_CATALOG,
+  computeTechnicalSummary,
+  INITIAL_PORTFOLIO_TXS,
+  STOCK_CATALOG,
+  type PortfolioTx,
+} from './data/kocfinCatalog';
 import type {
   ActivityLog,
   AgentId,
@@ -134,6 +142,8 @@ export const App: React.FC = () => {
   });
   const [prices, setPrices] = useState<Record<string, MarketPriceItem>>(() => createInitialDemoPrices());
   const pricesRef = useRef<Record<string, MarketPriceItem>>(prices);
+  const [liveFunds, setLiveFunds] = useState<Record<string, LiveTefasFundQuote>>({});
+  const [lastScanReport, setLastScanReport] = useState<AutonomousScanReport | null>(null);
   const [isLivePrices, setIsLivePrices] = useState(false);
   const [lastPricesSync, setLastPricesSync] = useState<string | null>(null);
   const [newsFeed, setNewsFeed] = useState<FinbertNewsItem[]>([]);
@@ -302,15 +312,50 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const syncLiveFundsNow = useCallback(async () => {
+    try {
+      const funds = await fetchLiveTefasFunds();
+      if (funds && Object.keys(funds).length > 0) {
+        setLiveFunds(funds);
+        setPrices(prev => {
+          const next = { ...prev };
+          for (const [code, f] of Object.entries(funds)) {
+            if (f.price > 0) {
+              next[code] = {
+                symbol: code,
+                name: f.name || prev[code]?.name || code,
+                market: 'FON',
+                price: f.price,
+                currency: 'TRY',
+                change_pct: f.dailyChangePct ?? 0,
+                bid: f.price,
+                ask: f.price,
+              };
+            }
+          }
+          pricesRef.current = next;
+          return next;
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   // Track signal flips (e.g., AL -> SAT or TUT -> AL) -> emit notification!
+  // CRITICAL RULE: NEVER emit a SAT signal for an instrument NOT held in the portfolio!
   const checkAndNotifySignalFlip = useCallback((symbol: string, nextSignal?: string, agentName = 'Analist') => {
     if (!symbol || !nextSignal) return;
-    const norm = nextSignal.toUpperCase();
-    const mapped: 'AL' | 'SAT' | 'TUT' | null =
-      norm.includes('SAT') ? 'SAT' : norm.includes('AL') || norm.includes('ARTIR') ? 'AL' : norm.includes('TUT') || norm.includes('KORU') ? 'TUT' : null;
-    if (!mapped) return;
-
     const key = symbol.toUpperCase();
+    const isHeld = Boolean(portfolioRef.current?.top_holdings?.some(h => h.symbol.toUpperCase() === key));
+    const norm = nextSignal.toUpperCase();
+    let mapped: 'AL' | 'SAT' | 'TUT' | null =
+      norm.includes('SAT') ? 'SAT' : norm.includes('AL') || norm.includes('ARTIR') ? 'AL' : norm.includes('TUT') || norm.includes('KORU') || norm.includes('BEKLE') ? 'TUT' : null;
+    if (!mapped) return;
+    if (mapped === 'SAT' && !isHeld) {
+      mapped = 'TUT'; // Never produce SAT for non-held instruments!
+    }
+
     const prev = signalMapRef.current[key];
     if (prev && prev !== mapped) {
       const targetRoute: NotificationRoute =
@@ -319,10 +364,11 @@ export const App: React.FC = () => {
           : key.includes('ALTIN') || key.includes('BRENT') || key.includes('GÜMÜŞ') || key === 'WTI' || key === 'BAKIR'
           ? { tab: 'commodity', id: key }
           : { tab: 'stock', symbol: key };
+      const displayNext = mapped === 'TUT' && !isHeld ? 'BEKLE' : mapped;
       emitAppNotification(
         'signalChanges',
-        `🔄 Sinyal Değişimi: ${key} (${prev} → ${mapped})`,
-        `${agentName}, ${key} için sinyalini ${prev} yönünden ${mapped} yönüne güncelledi.`,
+        `🔄 Sinyal Değişimi: ${key} (${prev} → ${displayNext})`,
+        `${agentName}, ${key} için sinyalini ${prev} yönünden ${displayNext} yönüne güncelledi.`,
         false,
         targetRoute
       );
@@ -499,8 +545,9 @@ export const App: React.FC = () => {
       engineRef.current?.setPortfolioData(initPortfolio);
       syncAgentsFromEngine();
 
-      // Immediately fetch real live Yahoo Finance quotes + refresh every 45s (NO fake random price drift!)
+      // Immediately fetch real live Yahoo Finance quotes + live TEFAS funds + refresh every 45s
       syncLiveQuotesNow(false);
+      syncLiveFundsNow();
       livePriceInterval = window.setInterval(() => {
         syncLiveQuotesNow(false);
       }, 45000);
@@ -555,9 +602,11 @@ export const App: React.FC = () => {
           const targetSym = symMap[chosen] || 'THYAO';
 
           // If user entered a direct NVIDIA NIM key, run live direct model call; otherwise simulated
-          const liveDirect = hasLocalNimKey() ? await generateDirectNimAnalysis(chosen, targetSym) : null;
-          const result = liveDirect || generateDemoAnalysis(chosen, targetSym);
-          const sig = liveDirect?.action || (['AL', 'SAT', 'TUT'] as const)[Math.floor(Math.random() * 3)];
+          const targetIsHeld = Boolean(portfolioRef.current?.top_holdings?.some(h => h.symbol.toUpperCase() === targetSym.toUpperCase()));
+          const liveDirect = hasLocalNimKey() ? await generateDirectNimAnalysis(chosen, targetSym, undefined, targetIsHeld) : null;
+          const result = liveDirect || generateDemoAnalysis(chosen, targetSym, undefined, targetIsHeld);
+          const allowedSigs = targetIsHeld ? (['AL', 'SAT', 'TUT'] as const) : (['AL', 'BEKLE'] as const);
+          const sig = liveDirect?.action || allowedSigs[Math.floor(Math.random() * allowedSigs.length)];
 
           checkAndNotifySignalFlip(targetSym, sig, ag?.name || chosen);
 
@@ -654,6 +703,7 @@ export const App: React.FC = () => {
           setIsLivePrices(true);
           setLastPricesSync(new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
         }
+        syncLiveFundsNow();
         livePriceInterval = window.setInterval(() => {
           syncLiveQuotesNow(true);
         }, 45000);
@@ -825,7 +875,7 @@ export const App: React.FC = () => {
       if (demoEventInterval !== null) window.clearInterval(demoEventInterval);
       if (livePriceInterval !== null) window.clearInterval(livePriceInterval);
     };
-  }, [applyPortfolioWithNotifications, checkAndNotifySignalFlip, executeOfficeAction, syncAgentsFromEngine, syncLiveQuotesNow]);
+  }, [applyPortfolioWithNotifications, checkAndNotifySignalFlip, executeOfficeAction, syncAgentsFromEngine, syncLiveFundsNow, syncLiveQuotesNow]);
 
   // --- Shared Handlers ---
 
@@ -1014,10 +1064,18 @@ export const App: React.FC = () => {
     await handleDispatchNews(picked.headline, picked.market, picked.sentiment === 'negative' ? 'negatif' : 'pozitif');
   };
 
-  const handleRunAgentAnalysis = async (agentId: string, symbol?: string, prompt?: string) => {
+  const handleRunAgentAnalysis = async (agentId: string, symbol?: string, prompt?: string, isHeldArg?: boolean) => {
+    const symUpper = symbol?.trim().toUpperCase();
+    const isHeld =
+      isHeldArg !== undefined
+        ? isHeldArg
+        : symUpper && symUpper !== 'PORTFÖY'
+        ? Boolean(portfolioRef.current?.top_holdings?.some(h => h.symbol.toUpperCase() === symUpper))
+        : undefined;
+
     // 1. Direct NVIDIA NIM call when standalone (APK / Demo) and user entered API key!
     if ((isDemoMode || isNativeAndroid()) && hasLocalNimKey()) {
-      const live = await generateDirectNimAnalysis(agentId, symbol, prompt);
+      const live = await generateDirectNimAnalysis(agentId, symbol, prompt, isHeld);
       if (live) {
         executeOfficeAction(live.office_action);
         if (symbol && live.action) {
@@ -1028,7 +1086,7 @@ export const App: React.FC = () => {
     }
 
     if (isDemoMode || isNativeAndroid()) {
-      const sim = generateDemoAnalysis(agentId, symbol, prompt);
+      const sim = generateDemoAnalysis(agentId, symbol, prompt, isHeld);
       executeOfficeAction(sim.office_action);
       return sim;
     }
@@ -1037,7 +1095,7 @@ export const App: React.FC = () => {
       const res = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ agent_id: agentId, symbol, custom_prompt: prompt }),
+        body: JSON.stringify({ agent_id: agentId, symbol, custom_prompt: prompt, is_held: isHeld }),
       });
       const data = await res.json();
       if (data.office_action) executeOfficeAction(data.office_action);
@@ -1047,10 +1105,248 @@ export const App: React.FC = () => {
       }
       return data;
     } catch {
-      const sim = generateDemoAnalysis(agentId, symbol, prompt);
+      const sim = generateDemoAnalysis(agentId, symbol, prompt, isHeld);
       executeOfficeAction(sim.office_action);
       return sim;
     }
+  };
+
+  const handleAutonomousScan = async (): Promise<AutonomousScanReport> => {
+    engineRef.current?.triggerTeamHuddle('Volkan 6 ajanla otonom portföy taraması başlattı!');
+    const currPort = portfolioRef.current || loadSavedPortfolio();
+    const currPrices = pricesRef.current;
+    const heldSet = new Set(currPort.top_holdings.map(h => h.symbol.toUpperCase()));
+
+    // Score all catalog stocks + key commodities using live prices
+    const candidates: Array<{
+      symbol: string;
+      name: string;
+      market: string;
+      currency: 'TRY' | 'USD';
+      price: number;
+      score: number;
+      signal: string;
+      isHeld: boolean;
+    }> = [];
+
+    for (const s of STOCK_CATALOG) {
+      const p = currPrices[s.symbol]?.price ?? s.basePrice;
+      const isHeld = heldSet.has(s.symbol.toUpperCase());
+      const tech = computeTechnicalSummary(buildHistoricalCandles(s.symbol, p, 90), isHeld);
+      candidates.push({
+        symbol: s.symbol,
+        name: s.name,
+        market: s.market,
+        currency: s.currency,
+        price: p,
+        score: tech.score,
+        signal: tech.signal,
+        isHeld,
+      });
+    }
+
+    for (const c of COMMODITIES_CATALOG.filter(x => x.id === 'ONS ALTIN' || x.id === 'GRAM ALTIN')) {
+      const p = currPrices[c.id]?.price ?? c.price;
+      const isHeld = heldSet.has(c.id.toUpperCase());
+      const tech = computeTechnicalSummary(buildHistoricalCandles(c.id, p, 90), isHeld);
+      candidates.push({
+        symbol: c.id,
+        name: c.name,
+        market: 'EMTIA',
+        currency: c.currency,
+        price: p,
+        score: tech.score,
+        signal: tech.signal,
+        isHeld,
+      });
+    }
+
+    candidates.sort((a, b) => b.score - a.score);
+
+    const executedActions: AutonomousScanReport['executedActions'] = [];
+    const nextHoldings = [...currPort.top_holdings];
+    let nextCash: number = currPort.cash ?? 0;
+    const newTxs: PortfolioTx[] = [];
+    const nowDateStr = new Date().toLocaleString('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    // 1. Evaluate ONLY existing holdings for potential weak-score exit (NEVER sell what we don't own!)
+    for (let i = nextHoldings.length - 1; i >= 0; i--) {
+      const h = nextHoldings[i];
+      const match = candidates.find(c => c.symbol === h.symbol);
+      if (match && match.score < 42 && h.market !== 'FON') {
+        const proceeds = h.amount || 0;
+        nextCash += proceeds;
+        nextHoldings.splice(i, 1);
+        heldSet.delete(h.symbol.toUpperCase());
+        executedActions.push({
+          action: 'SATIM',
+          symbol: h.symbol,
+          name: h.name,
+          market: h.market,
+          amountTL: Math.round(proceeds),
+          score: match.score,
+          reason: `Portföydeki pozisyon teknik skoru ${match.score}/100 altına düştü; sermaye GTL Kalkanına aktarıldı.`,
+        });
+        newTxs.push({
+          id: `tx-scan-s-${Date.now()}-${h.symbol}`,
+          date: nowDateStr,
+          type: 'SATIM',
+          code: h.symbol,
+          market: h.market,
+          amountTL: Math.round(proceeds),
+          price: match.price,
+          agent: 'Volkan (Otonom Tarama)',
+          reason: `Skor ${match.score}/100 — risk kontrol satışı, gelir GTL kalkanına geçti.`,
+        });
+      }
+    }
+
+    // 2. Deploy idle GTL cash into up to 2 highest-scoring non-held opportunities (score >= 60)
+    const commodityVal = nextHoldings.filter(h => h.market === 'EMTIA').reduce((s, h) => s + (h.amount || 0), 0);
+    let addedCount = 0;
+    for (const cand of candidates) {
+      if (addedCount >= 2) break;
+      if (cand.isHeld || heldSet.has(cand.symbol.toUpperCase())) continue;
+      if (cand.score < 60) continue;
+      if (nextCash < 12000) break;
+      if (cand.market === 'EMTIA' && commodityVal / Math.max(1, currPort.total_value) >= 0.16) continue;
+
+      const buyTL = Math.min(Math.round(currPort.total_value * 0.14), Math.round(nextCash - 5000));
+      if (buyTL < 5000) break;
+
+      nextCash -= buyTL;
+      const weight = Number(((buyTL / Math.max(1, currPort.total_value)) * 100).toFixed(1));
+      nextHoldings.push({
+        symbol: cand.symbol,
+        name: cand.name,
+        market: cand.market,
+        weight,
+        return: 0,
+        amount: buyTL,
+        currency: cand.currency,
+        entry_price: cand.price,
+        current_price: cand.price,
+        lock_status: 'Otonom Tarama (24s Kuralı)',
+      });
+      heldSet.add(cand.symbol.toUpperCase());
+      addedCount++;
+
+      executedActions.push({
+        action: 'ALIM',
+        symbol: cand.symbol,
+        name: cand.name,
+        market: cand.market,
+        amountTL: buyTL,
+        score: cand.score,
+        reason: `Güçlü teknik skor (${cand.score}/100, ${cand.signal}) ile GTL kalkanından kademeli alım yapıldı.`,
+      });
+      newTxs.push({
+        id: `tx-scan-b-${Date.now()}-${cand.symbol}`,
+        date: nowDateStr,
+        type: 'ALIM',
+        code: cand.symbol,
+        market: cand.market,
+        amountTL: buyTL,
+        price: cand.price,
+        agent: 'Volkan (Otonom Tarama)',
+        reason: `Otonom tarama skoru ${cand.score}/100 (${cand.signal}) — 24s kuralı ile portföye eklendi.`,
+      });
+    }
+
+    if (executedActions.length === 0) {
+      executedActions.push({
+        action: 'KORU',
+        symbol: 'PORTFÖY',
+        name: 'Mevcut Dağılım & GTL Kalkanı',
+        market: 'MULTI',
+        score: 78,
+        reason: 'Mevcut pozisyonlar ve GTL nakit rezervi dengeli; gereksiz al-sat (anti-churn) yapılmadı.',
+      });
+    }
+
+    // Recalculate allocations & cash ratio cleanly
+    const holdingsTotal = nextHoldings.reduce((s, h) => s + (h.amount || 0), 0);
+    const totalVal = Math.max(1000, Math.round(nextCash + holdingsTotal));
+    const ratioFor = (mkt: string) =>
+      Number(((nextHoldings.filter(h => h.market === mkt).reduce((s, h) => s + (h.amount || 0), 0) / totalVal) * 100).toFixed(1));
+
+    const updatedPort: PortfolioData = {
+      ...currPort,
+      total_value: totalVal,
+      cash: Math.round(nextCash),
+      cash_ratio: Number(((nextCash / totalVal) * 100).toFixed(1)),
+      top_holdings: nextHoldings.map(h => ({
+        ...h,
+        weight: Number((((h.amount || 0) / totalVal) * 100).toFixed(1)),
+      })),
+      allocation: [
+        { name: 'BIST Hisseleri', code: 'BIST', ratio: ratioFor('BIST'), target: 30.0, agent: 'Cengiz', pnl: currPort.allocation[0]?.pnl ?? 0 },
+        { name: 'NASDAQ / ABD Teknoloji', code: 'NASDAQ', ratio: ratioFor('NASDAQ'), target: 30.0, agent: 'Asuman', pnl: currPort.allocation[1]?.pnl ?? 0 },
+        { name: 'Emtia & Değerli Maden', code: 'EMTIA', ratio: ratioFor('EMTIA'), target: 15.0, agent: 'Demir', pnl: currPort.allocation[2]?.pnl ?? 0 },
+        { name: 'TEFAS / Para Piyasası Fonları', code: 'FON', ratio: ratioFor('FON'), target: 10.0, agent: 'Doğan', pnl: currPort.allocation[3]?.pnl ?? 0 },
+      ],
+    };
+
+    applyPortfolioWithNotifications(updatedPort);
+
+    if (newTxs.length > 0) {
+      setTransactions(prev => {
+        const next = [...newTxs, ...prev].slice(0, 60);
+        try {
+          localStorage.setItem(TXS_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
+
+    // Request Volkan's Turkish macro summary (live NVIDIA NIM if configured, else crisp algorithmic Turkish)
+    const top4 = candidates.slice(0, 4);
+    const scanPrompt = `Otonom tarama tamamlandı (${candidates.length} enstrüman). En yüksek skorlar: ${top4.map(x => `${x.symbol} (${x.score})`).join(', ')}. Alınan aksiyonlar: ${executedActions.map(a => `${a.action} ${a.symbol}`).join(', ')}. Toplam portföy: ₺${totalVal.toLocaleString('tr-TR')}, GTL Nakit Kalkanı: %${updatedPort.cash_ratio}. Kısa ve net 2-3 cümlelik Türkçe makro özet ver.`;
+    const aiRes = await handleRunAgentAnalysis('volkan', 'PORTFÖY', scanPrompt);
+    const volkanSummary =
+      aiRes?.analysis ||
+      `${candidates.length} enstrüman tarandı. En güçlü teknik momentum ${top4[0]?.symbol} (${top4[0]?.score}/100) ve ${top4[1]?.symbol} (${top4[1]?.score}/100) tarafında. GTL Nakit Kalkanı %${updatedPort.cash_ratio} seviyesinde korunuyor.`;
+
+    const ts = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const report: AutonomousScanReport = {
+      timestamp: ts,
+      scannedCount: candidates.length,
+      mode: aiRes?.mode === 'live' ? 'live' : 'algorithmic',
+      volkanSummary,
+      executedActions,
+      topOpportunities: top4.map(x => ({ symbol: x.symbol, market: x.market, score: x.score, signal: x.signal })),
+    };
+    setLastScanReport(report);
+
+    setLogs(prev => [
+      {
+        id: `scan-${Date.now()}`,
+        timestamp: ts,
+        agent_id: 'volkan',
+        agent_name: 'Volkan',
+        category: 'OTONOM TARAMA',
+        message: `${candidates.length} enstrüman tarandı • ${executedActions.map(a => `${a.action} ${a.symbol}`).join(', ')}`,
+      },
+      ...prev.slice(0, 99),
+    ]);
+
+    emitAppNotification(
+      'volkanDecisions',
+      '🤖 Otonom Tarama Tamamlandı',
+      `${candidates.length} enstrüman tarandı: ${executedActions.map(a => `${a.action} ${a.symbol}`).join(', ')}`,
+      true,
+      { tab: 'portfolio' }
+    );
+
+    return report;
   };
 
   const handleSaveCharacters = async (profiles: CharacterProfileConfig[]) => {
@@ -1154,7 +1450,9 @@ export const App: React.FC = () => {
         <FinancePortal
           portfolio={portfolio}
           transactions={transactions}
+          lastScanReport={lastScanReport}
           prices={prices}
+          liveFunds={liveFunds}
           isLivePrices={isLivePrices}
           lastPricesSync={lastPricesSync}
           agents={agentsSnapshot}
@@ -1170,14 +1468,12 @@ export const App: React.FC = () => {
           radioEnabled={radioEnabled}
           onConsumePendingRoute={() => setPendingRoute(null)}
           onRefreshPrices={() => syncLiveQuotesNow(!isDemoMode && !isNativeAndroid())}
+          onRefreshFunds={syncLiveFundsNow}
           onResetPortfolio={handleResetPortfolio}
           onWatchAgents={handleWatchAgents}
           onRunAnalysis={handleRunAgentAnalysis}
           onDispatchNews={handleDispatchNews}
-          onTriggerAutonomousScan={() => {
-            engineRef.current?.triggerTeamHuddle('Volkan otonom portföy taraması başlattı!');
-            handleRunAgentAnalysis('volkan', 'PORTFÖY', 'Tüm piyasalar için otonom portföy taraması yap.');
-          }}
+          onTriggerAutonomousScan={handleAutonomousScan}
           onNavigateFromNotification={handleNavigateFromNotification}
           onClearNotifications={() => {
             clearNotificationHistory();

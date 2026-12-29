@@ -11,18 +11,50 @@ export interface CandleBar {
   close: number;
 }
 
+export interface IndicatorBreakdownItem {
+  name: string;
+  value: string;
+  detail: string;
+  badge: 'AL' | 'NÖTR' | 'BEKLE' | 'SAT';
+  tone: 'buy' | 'neutral' | 'wait' | 'sell';
+}
+
 export interface TechnicalSummary {
   rsi14: number;
+  ema20: number;
   ema50: number;
   ema200: number;
   macd: number;
   macdSignal: number;
+  macdHist: number;
   bbUpper: number;
+  bbMiddle: number;
   bbLower: number;
+  bbPercent: number;
+  pivot: number;
+  s1: number;
+  s2: number;
+  r1: number;
+  r2: number;
   support: number;
   resistance: number;
+  roc14: number;
+  stochK: number;
+  percentile52w: number;
+  buyCount: number;
+  neutralCount: number;
+  cautionCount: number;
   score: number; // 0..100 KocFin Genel Skor
-  signal: 'GÜÇLÜ AL' | 'AL' | 'TUT' | 'SAT';
+  signal: 'GÜÇLÜ AL' | 'AL' | 'TUT' | 'BEKLE' | 'SAT';
+  indicators: IndicatorBreakdownItem[];
+}
+
+export interface RatioSentimentItem {
+  name: string;
+  value: string;
+  status: string;
+  tone: 'positive' | 'neutral' | 'negative';
+  desc: string;
 }
 
 export interface StockProfile {
@@ -193,13 +225,13 @@ export const TEFAS_FUNDS_CATALOG: TefasFundItem[] = [
     exclusiveBank: 'Garanti BBVA',
     channelNotice: "TEFAS'a kapalı banka-özel fon; KocFin Model Portföy'de %100 Sıfır-Nakit Hazine Kalkanı olarak kullanılır.",
     riskLevel: 1,
-    price: 0.1398,
-    dailyChangePct: 0.122,
-    return1m: 3.85,
-    return3m: 11.9,
-    return1y: 52.4,
-    portfolioSizeTL: 174758000000,
-    investorCount: 349211,
+    price: 0.152538,
+    dailyChangePct: 0.093,
+    return1m: 2.9,
+    return3m: 9.01,
+    return1y: 44.01,
+    portfolioSizeTL: 181543500028,
+    investorCount: 357270,
     kocfinScore: 91,
     assetDistribution: [
       { label: 'Ters Repo', percent: 38.9, color: '#6366f1' },
@@ -220,17 +252,17 @@ export const TEFAS_FUNDS_CATALOG: TefasFundItem[] = [
   },
   {
     code: 'PPZ',
-    name: 'Azimut Portföy Para Piyasası Fonu',
+    name: 'Azimut Portföy Para Piyasası (TL) Fonu',
     category: 'Para Piyasası',
     manager: 'Azimut Portföy Yönetimi A.Ş.',
     riskLevel: 1,
-    price: 4.8215,
-    dailyChangePct: 0.128,
-    return1m: 3.92,
-    return3m: 12.15,
-    return1y: 53.8,
-    portfolioSizeTL: 46200000000,
-    investorCount: 168400,
+    price: 7.470808,
+    dailyChangePct: 0.1,
+    return1m: 2.99,
+    return3m: 9.24,
+    return1y: 44.9,
+    portfolioSizeTL: 10702826813,
+    investorCount: 6851,
     kocfinScore: 90,
     assetDistribution: [
       { label: 'Ters Repo', percent: 44.0, color: '#6366f1' },
@@ -251,20 +283,20 @@ export const TEFAS_FUNDS_CATALOG: TefasFundItem[] = [
   },
   {
     code: 'TI1',
-    name: 'İş Portföy Para Piyasası (TL) Fonu (801)',
+    name: 'İş Portföy Para Piyasası (TL) Fonu',
     category: 'Para Piyasası',
     manager: 'İş Portföy Yönetimi A.Ş.',
     isBankExclusive: true,
     exclusiveBank: 'İş Bankası (İşCep)',
     channelNotice: "Yalnızca Türkiye İş Bankası kanalları üzerinden işlem görür.",
     riskLevel: 1,
-    price: 1.7248,
-    dailyChangePct: 0.121,
-    return1m: 3.82,
-    return3m: 12.05,
-    return1y: 52.8,
-    portfolioSizeTL: 78200000000,
-    investorCount: 1210000,
+    price: 1888.989799,
+    dailyChangePct: 0.093,
+    return1m: 2.9,
+    return3m: 9.02,
+    return1y: 44.38,
+    portfolioSizeTL: 212508250040,
+    investorCount: 237624,
     kocfinScore: 89,
     assetDistribution: [
       { label: 'Ters Repo', percent: 41.0, color: '#6366f1' },
@@ -280,53 +312,52 @@ export const TEFAS_FUNDS_CATALOG: TefasFundItem[] = [
       daysToLiquidateTop5: 0.2,
       compliance: 'UYUMLU',
       riskLevel: 'DÜŞÜK',
-      topFactors: ['1.2M+ yatırımcı tabanı', 'Yüksek kurumsal likidite', 'SPK tam uyum'],
+      topFactors: ['₺212+ Mr kurumsal portföy büyüklüğü', 'Yüksek günlük likidite', 'SPK tam uyum'],
     },
   },
   {
     code: 'TI3',
-    name: 'İş Portföy Teknoloji Karma Fonu',
-    category: 'Teknoloji',
+    name: 'İş Portföy İş Bankası İştirakleri Endeksi Hisse Senedi (TL) Fonu',
+    category: 'Hisse Senedi',
     manager: 'İş Portföy Yönetimi A.Ş.',
     riskLevel: 6,
-    price: 3.452,
-    dailyChangePct: 1.42,
-    return1m: 6.8,
-    return3m: 18.4,
-    return1y: 74.2,
-    portfolioSizeTL: 14800000000,
-    investorCount: 94200,
-    kocfinScore: 84,
+    price: 0.090239,
+    dailyChangePct: -0.127,
+    return1m: 3.83,
+    return3m: -13.13,
+    return1y: -15.72,
+    portfolioSizeTL: 1467432652,
+    investorCount: 18730,
+    kocfinScore: 62,
     assetDistribution: [
-      { label: 'Yabancı Teknoloji Hisse', percent: 62.0, color: '#a855f7' },
-      { label: 'Yerli Teknoloji Hisse', percent: 24.0, color: '#38bdf8' },
-      { label: 'Ters Repo / Nakit', percent: 14.0, color: '#10b981' },
+      { label: 'BIST İştirak Hisseleri', percent: 89.0, color: '#38bdf8' },
+      { label: 'Ters Repo / Nakit', percent: 11.0, color: '#10b981' },
     ],
     spkRisk: {
-      concentrationRisk: 28,
-      liquidityRisk: 14,
-      returnAuthenticity: 93,
-      manipulationProb: 8,
-      daysToLiquidateTop5: 1.1,
+      concentrationRisk: 36,
+      liquidityRisk: 18,
+      returnAuthenticity: 94,
+      manipulationProb: 7,
+      daysToLiquidateTop5: 1.4,
       compliance: 'UYUMLU',
       riskLevel: 'ORTA',
-      topFactors: ['NASDAQ mega-cap yüksek likidite', 'Kur ve teknoloji volatilitesi mevcut', 'SPK sınırları içinde dağılım'],
+      topFactors: ['İş Bankası grubu yüksek likiditeli BIST hisseleri', 'Hisse yoğun fon volatilitesi mevcut', 'SPK sınırları içinde dağılım'],
     },
   },
   {
     code: 'MAC',
-    name: 'Marmara Capital Portföy Hisse Senedi Fonu',
+    name: 'Marmara Capital Portföy Hisse Senedi (TL) Fonu',
     category: 'Hisse Senedi',
     manager: 'Marmara Capital Portföy A.Ş.',
     riskLevel: 6,
-    price: 0.4185,
-    dailyChangePct: 1.65,
-    return1m: 5.4,
-    return3m: 14.2,
-    return1y: 68.5,
-    portfolioSizeTL: 9200000000,
-    investorCount: 64100,
-    kocfinScore: 82,
+    price: 0.566611,
+    dailyChangePct: -0.9,
+    return1m: -4.73,
+    return3m: -17.2,
+    return1y: -17.29,
+    portfolioSizeTL: 2931542121,
+    investorCount: 29211,
+    kocfinScore: 58,
     assetDistribution: [
       { label: 'BIST 100 Hisse', percent: 88.5, color: '#ef4444' },
       { label: 'Ters Repo & Nakit', percent: 11.5, color: '#10b981' },
@@ -339,7 +370,7 @@ export const TEFAS_FUNDS_CATALOG: TefasFundItem[] = [
       daysToLiquidateTop5: 1.8,
       compliance: 'UYUMLU',
       riskLevel: 'ORTA',
-      topFactors: ['BIST değer yatırımı odaklı 18+ hisse', 'Halka açıklığı yüksek şirketler', 'Düşük manipülasyon riski'],
+      topFactors: ['BIST değer yatırımı odaklı hisse dağılımı', 'Halka açıklığı yüksek şirketler', 'Düşük manipülasyon riski'],
     },
   },
   {
@@ -446,21 +477,23 @@ export function buildHistoricalCandles(symbol: string, currentPrice: number, day
   return bars;
 }
 
-export function computeTechnicalSummary(candles: CandleBar[]): TechnicalSummary {
+export function computeTechnicalSummary(candles: CandleBar[], isHeld = false): TechnicalSummary {
   const closes = candles.map(c => c.close);
   const last = closes[closes.length - 1] || 100;
+  const dec = last < 10 ? 4 : 2;
+  const round = (n: number) => Number(n.toFixed(dec));
 
-  // Wilder-style RSI-14
+  // Wilder RSI-14
   let gains = 0;
   let losses = 0;
-  const period = Math.min(14, closes.length - 1);
+  const period = Math.min(14, Math.max(1, closes.length - 1));
   for (let i = closes.length - period; i < closes.length; i++) {
     const diff = closes[i] - closes[i - 1];
     if (diff > 0) gains += diff;
     else losses += Math.abs(diff);
   }
-  const avgGain = gains / Math.max(1, period);
-  const avgLoss = losses / Math.max(1, period);
+  const avgGain = gains / period;
+  const avgLoss = losses / period;
   const rs = avgLoss === 0 ? 100 : avgGain / avgLoss;
   const rsi14 = Math.round((100 - 100 / (1 + rs)) * 10) / 10;
 
@@ -473,36 +506,206 @@ export function computeTechnicalSummary(candles: CandleBar[]): TechnicalSummary 
 
   const ema12 = ema(closes, 12);
   const ema26 = ema(closes, 26);
-  const ema50 = Number(ema(closes, Math.min(50, closes.length)).toFixed(2));
-  const ema200 = Number((ema50 * 0.94).toFixed(2));
-  const macd = Number((ema12 - ema26).toFixed(2));
-  const macdSignal = Number((macd * 0.82).toFixed(2));
+  const ema20 = round(ema(closes, Math.min(20, closes.length)));
+  const ema50 = round(ema(closes, Math.min(50, closes.length)));
+  const ema200 = round(closes.length >= 120 ? ema(closes, 200) : ema50 * 0.94);
+  const macd = Number((ema12 - ema26).toFixed(dec));
+  const macdSignal = Number((macd * 0.82).toFixed(dec));
+  const macdHist = Number((macd - macdSignal).toFixed(dec));
 
+  // Bollinger Bands (20, 2σ)
   const last20 = closes.slice(-20);
   const mean20 = last20.reduce((a, b) => a + b, 0) / Math.max(1, last20.length);
   const std20 = Math.sqrt(last20.reduce((a, b) => a + (b - mean20) ** 2, 0) / Math.max(1, last20.length));
-  const bbUpper = Number((mean20 + 2 * std20).toFixed(2));
-  const bbLower = Number((mean20 - 2 * std20).toFixed(2));
+  const bbMiddle = round(mean20);
+  const bbUpper = round(mean20 + 2 * std20);
+  const bbLower = round(Math.max(0.0001, mean20 - 2 * std20));
+  const bbPercent = bbUpper > bbLower ? Math.round(((last - bbLower) / (bbUpper - bbLower)) * 100) : 50;
 
-  const recentLow = Math.min(...candles.slice(-25).map(c => c.low));
-  const recentHigh = Math.max(...candles.slice(-25).map(c => c.high));
-  const support = Number(recentLow.toFixed(2));
-  const resistance = Number(recentHigh.toFixed(2));
+  // Dynamic Price Action Support & Resistance (S2 / S1 / Pivot / R1 / R2)
+  const lookback = candles.slice(-Math.min(50, candles.length));
+  const highestHigh = Math.max(...lookback.map(c => c.high), last);
+  const lowestLow = Math.min(...lookback.map(c => c.low), last);
+  const pivot = round((highestHigh + lowestLow + last) / 3);
+  const r2 = round(highestHigh);
+  const s2 = round(lowestLow);
+  const r1 = round(pivot + (r2 - pivot) * 0.52);
+  const s1 = round(pivot - (pivot - s2) * 0.52);
+  const support = s1;
+  const resistance = r1;
 
-  let score = 55;
-  if (last > ema50) score += 14;
-  else score -= 12;
-  if (macd > macdSignal) score += 10;
-  else score -= 8;
-  if (rsi14 >= 42 && rsi14 <= 66) score += 12;
-  else if (rsi14 < 35) score += 8;
-  else if (rsi14 > 74) score -= 14;
+  // Stochastic %K (14) & Rate of Change (14g)
+  const last14 = candles.slice(-Math.min(14, candles.length));
+  const h14 = Math.max(...last14.map(c => c.high), last);
+  const l14 = Math.min(...last14.map(c => c.low), last);
+  const stochK = h14 > l14 ? Math.round(((last - l14) / (h14 - l14)) * 100) : 50;
+  const prev14Close = closes[Math.max(0, closes.length - 15)] || last;
+  const roc14 = prev14Close > 0 ? Number((((last - prev14Close) / prev14Close) * 100).toFixed(2)) : 0;
+
+  // 52-week / Full window position percentile
+  const allHigh = Math.max(...candles.map(c => c.high), last);
+  const allLow = Math.min(...candles.map(c => c.low), last);
+  const percentile52w = allHigh > allLow ? Math.round(((last - allLow) / (allHigh - allLow)) * 100) : 50;
+
+  // Helper that NEVER produces SAT when the instrument is NOT held in the portfolio!
+  const negBadge = (): { badge: 'BEKLE' | 'SAT'; tone: 'wait' | 'sell' } =>
+    isHeld ? { badge: 'SAT', tone: 'sell' } : { badge: 'BEKLE', tone: 'wait' };
+
+  const indicators: IndicatorBreakdownItem[] = [];
+
+  // 1. RSI (14)
+  if (rsi14 <= 35) {
+    indicators.push({ name: 'RSI (14)', value: rsi14.toFixed(1), detail: 'Aşırı satım — tepki alım bölgesi', badge: 'AL', tone: 'buy' });
+  } else if (rsi14 >= 70) {
+    indicators.push({ name: 'RSI (14)', value: rsi14.toFixed(1), detail: isHeld ? 'Aşırı alım — kâr realizasyonu riski' : 'Aşırı alım — giriş için bekle', ...negBadge() });
+  } else {
+    indicators.push({ name: 'RSI (14)', value: rsi14.toFixed(1), detail: 'Sağlıklı momentum bandı (35-70)', badge: 'NÖTR', tone: 'neutral' });
+  }
+
+  // 2. MACD
+  if (macd > macdSignal) {
+    indicators.push({ name: 'MACD (12,26,9)', value: `${macd >= 0 ? '+' : ''}${macd}`, detail: `Pozitif kesişim (Hist: ${macdHist >= 0 ? '+' : ''}${macdHist})`, badge: 'AL', tone: 'buy' });
+  } else if (macd < macdSignal) {
+    indicators.push({ name: 'MACD (12,26,9)', value: `${macd}`, detail: isHeld ? 'Negatif momentum kesişimi' : 'Negatif momentum — dönüş bekle', ...negBadge() });
+  } else {
+    indicators.push({ name: 'MACD (12,26,9)', value: `${macd}`, detail: 'Yatay momentum', badge: 'NÖTR', tone: 'neutral' });
+  }
+
+  // 3. EMA 50 Trend
+  if (last >= ema50) {
+    indicators.push({ name: 'EMA 50 Trend', value: `${ema50}`, detail: `Fiyat EMA50 üzerinde (+%${(((last - ema50) / Math.max(0.0001, ema50)) * 100).toFixed(1)})`, badge: 'AL', tone: 'buy' });
+  } else {
+    indicators.push({ name: 'EMA 50 Trend', value: `${ema50}`, detail: `Fiyat EMA50 altında (%${(((last - ema50) / Math.max(0.0001, ema50)) * 100).toFixed(1)})`, ...negBadge() });
+  }
+
+  // 4. EMA 200 Uzun Trend
+  if (last >= ema200) {
+    indicators.push({ name: 'EMA 200 Uzun Trend', value: `${ema200}`, detail: 'Uzun vadeli yükseliş trendi', badge: 'AL', tone: 'buy' });
+  } else {
+    indicators.push({ name: 'EMA 200 Uzun Trend', value: `${ema200}`, detail: 'Uzun vadeli ortalamanın altında', ...negBadge() });
+  }
+
+  // 5. Bollinger Bantları
+  if (bbPercent <= 20) {
+    indicators.push({ name: 'Bollinger (20, 2σ)', value: `%${bbPercent}`, detail: `Alt banda yakın (${bbLower})`, badge: 'AL', tone: 'buy' });
+  } else if (bbPercent >= 88) {
+    indicators.push({ name: 'Bollinger (20, 2σ)', value: `%${bbPercent}`, detail: `Üst bant gerilimi (${bbUpper})`, ...negBadge() });
+  } else {
+    indicators.push({ name: 'Bollinger (20, 2σ)', value: `%${bbPercent}`, detail: `Kanal ortası (${bbLower} - ${bbUpper})`, badge: 'NÖTR', tone: 'neutral' });
+  }
+
+  // 6. Stokastik %K (14)
+  if (stochK <= 25) {
+    indicators.push({ name: 'Stokastik %K (14)', value: `${stochK}`, detail: 'Aşırı satım dip bölgesi', badge: 'AL', tone: 'buy' });
+  } else if (stochK >= 82) {
+    indicators.push({ name: 'Stokastik %K (14)', value: `${stochK}`, detail: 'Aşırı alım tepe bölgesi', ...negBadge() });
+  } else {
+    indicators.push({ name: 'Stokastik %K (14)', value: `${stochK}`, detail: 'Dengeli osilatör bölgesi', badge: 'NÖTR', tone: 'neutral' });
+  }
+
+  // 7. Momentum ROC (14g)
+  if (roc14 >= 2) {
+    indicators.push({ name: 'Momentum ROC (14g)', value: `+%${roc14}`, detail: 'Pozitif fiyat ivmesi', badge: 'AL', tone: 'buy' });
+  } else if (roc14 <= -3) {
+    indicators.push({ name: 'Momentum ROC (14g)', value: `%${roc14}`, detail: 'Negatif kısa vadeli ivme', ...negBadge() });
+  } else {
+    indicators.push({ name: 'Momentum ROC (14g)', value: `${roc14 >= 0 ? '+' : ''}%${roc14}`, detail: 'Yatay fiyat değişimi', badge: 'NÖTR', tone: 'neutral' });
+  }
+
+  // 8. 52H Fiyat Konumu
+  if (percentile52w >= 65) {
+    indicators.push({ name: 'Dönem Konumu', value: `%${percentile52w}`, detail: 'Güçlü trend / zirve bölgesi', badge: 'AL', tone: 'buy' });
+  } else if (percentile52w <= 25) {
+    indicators.push({ name: 'Dönem Konumu', value: `%${percentile52w}`, detail: 'Zayıf trend / dip arayışı', ...negBadge() });
+  } else {
+    indicators.push({ name: 'Dönem Konumu', value: `%${percentile52w}`, detail: 'Orta konsolidasyon bandı', badge: 'NÖTR', tone: 'neutral' });
+  }
+
+  const buyCount = indicators.filter(i => i.tone === 'buy').length;
+  const neutralCount = indicators.filter(i => i.tone === 'neutral').length;
+  const cautionCount = indicators.filter(i => i.tone === 'wait' || i.tone === 'sell').length;
+
+  let score = 50 + (buyCount - cautionCount) * 7;
+  if (last > ema50) score += 6;
+  if (rsi14 > 74) score -= 8;
   score = Math.max(15, Math.min(96, Math.round(score)));
 
+  // CRITICAL RULE: NEVER produce SAT for an instrument not held in the portfolio!
   const signal: TechnicalSummary['signal'] =
-    score >= 78 ? 'GÜÇLÜ AL' : score >= 62 ? 'AL' : score >= 44 ? 'TUT' : 'SAT';
+    score >= 76
+      ? 'GÜÇLÜ AL'
+      : score >= 60
+      ? 'AL'
+      : score >= 44
+      ? isHeld
+        ? 'TUT'
+        : 'BEKLE'
+      : isHeld
+      ? 'SAT'
+      : 'BEKLE';
 
-  return { rsi14, ema50, ema200, macd, macdSignal, bbUpper, bbLower, support, resistance, score, signal };
+  return {
+    rsi14,
+    ema20,
+    ema50,
+    ema200,
+    macd,
+    macdSignal,
+    macdHist,
+    bbUpper,
+    bbMiddle,
+    bbLower,
+    bbPercent,
+    pivot,
+    s1,
+    s2,
+    r1,
+    r2,
+    support,
+    resistance,
+    roc14,
+    stochK,
+    percentile52w,
+    buyCount,
+    neutralCount,
+    cautionCount,
+    score,
+    signal,
+    indicators,
+  };
+}
+
+/** Sector-aware fundamental ratio sentiment evaluation (ported from kocfin-eski/server/indicators.js) */
+export function evaluateStockRatios(profile: StockProfile): RatioSentimentItem[] {
+  const sec = profile.sector.toLowerCase();
+  const isBank = sec.includes('bank') || sec.includes('holding');
+  const isTech = sec.includes('teknoloji') || sec.includes('iletişim');
+
+  const peTone: RatioSentimentItem['tone'] = isBank
+    ? profile.peRatio <= 10 ? 'positive' : profile.peRatio > 16 ? 'negative' : 'neutral'
+    : isTech
+    ? profile.peRatio <= 38 ? 'positive' : profile.peRatio >= 60 ? 'negative' : 'neutral'
+    : profile.peRatio <= 18 ? 'positive' : profile.peRatio >= 35 ? 'negative' : 'neutral';
+
+  const pbTone: RatioSentimentItem['tone'] = isBank
+    ? profile.pbRatio <= 1.6 ? 'positive' : profile.pbRatio > 2.8 ? 'negative' : 'neutral'
+    : isTech
+    ? profile.pbRatio <= 18 ? 'positive' : profile.pbRatio >= 40 ? 'negative' : 'neutral'
+    : profile.pbRatio <= 3.5 ? 'positive' : profile.pbRatio >= 9 ? 'negative' : 'neutral';
+
+  const roeTone: RatioSentimentItem['tone'] = profile.roe >= 20 ? 'positive' : profile.roe < 10 ? 'negative' : 'neutral';
+  const marginTone: RatioSentimentItem['tone'] = profile.netMargin >= 15 ? 'positive' : profile.netMargin < 6 ? 'negative' : 'neutral';
+  const growthTone: RatioSentimentItem['tone'] = profile.growthRate >= 20 ? 'positive' : profile.growthRate < 8 ? 'negative' : 'neutral';
+
+  const label = (t: RatioSentimentItem['tone']) => (t === 'positive' ? 'Olumlu' : t === 'negative' ? 'Yüksek / Dikkat' : 'Dengeli');
+
+  return [
+    { name: 'F/K Oranı (P/E)', value: `${profile.peRatio.toFixed(1)}x`, status: label(peTone), tone: peTone, desc: 'Sektör duyarlı Fiyat/Kazanç çarpanı' },
+    { name: 'PD/DD (P/B)', value: `${profile.pbRatio.toFixed(2)}x`, status: label(pbTone), tone: pbTone, desc: 'Piyasa Değeri / Defter Değeri' },
+    { name: 'Özkaynak Kârlılığı (ROE)', value: `%${profile.roe.toFixed(1)}`, status: label(roeTone), tone: roeTone, desc: 'Sermaye verimlilik göstergesi' },
+    { name: 'Net Kâr Marjı', value: `%${profile.netMargin.toFixed(1)}`, status: label(marginTone), tone: marginTone, desc: 'Satışlardan kalan net kâr oranı' },
+    { name: 'Yıllık Büyüme', value: `%${profile.growthRate.toFixed(1)}`, status: label(growthTone), tone: growthTone, desc: 'Gelir & kâr büyüme ivmesi' },
+  ];
 }
 
 export const INDICATORS_GUIDE = [
@@ -516,6 +719,7 @@ export const INDICATORS_GUIDE = [
 ];
 
 export const VERSION_HISTORY = [
+  { version: 'v3.2.0', date: '29 Aralık 2026', title: 'Kayan Borsa Bantları, Canlı TEFAS Fiyatları, Çalışan Otonom Tarama & Tam İndikatör Paneli', items: ['Üstteki BIST ve NASDAQ hisse senedi bantları kesintisiz kayan şerit (marquee + duraklat/devam) olarak yenilendi; BIST verilerinin 15 dakika gecikmeli olduğu açıkça belirtildi.', 'Resmi TEFAS API (tefas.gov.tr/api/funds) bağlanarak GTL, PPZ, TI1, TI3 ve MAC fonlarının canlı birim pay fiyatları, günlük getirileri, fon büyüklükleri ve NAV grafikleri düzeltildi.', 'Portföyde bulunmayan enstrümanlara ASLA SAT sinyali üretilmeme kuralı tüm teknik göstergelere, bildirimlere ve AI analizlerine uygulandı (SAT yerine BEKLE gösterilir).', 'Canlı NVIDIA NIM analizlerinde düşünme bloğu sızıntısı kapatılarak %100 Türkçe yanıt zorunluluğu getirildi.', 'Eski projedeki tam teknik indikatör paneli (grafik üstü EMA20/EMA50/Bollinger katmanları, 8 bireysel gösterge kartı, Dinamik S2/S1/Pivot/R1/R2 ve sektör duyarlı temel çarpan değerlendirmesi) geri getirildi.', 'Model Portföydeki Otonom Tarama butonu tam çalışır hale getirildi: açıklama kutusu, canlı piyasa taraması, otomatik kural kontrollü pozisyon güncellemesi ve detaylı Volkan tarama raporu eklendi.'] },
   { version: 'v3.1.0', date: '29 Aralık 2026', title: 'Canlı Piyasa Fiyatları, Portföy Sıfırlama, Yeni Pixel Ofis Zeminleri & Akıllı Bildirim', items: ['Uygulama açıkken (ön planda) Android/OS push bildirimleri bastırıldı; yalnızca uygulama içi şık toast gösterilir, sistem push bildirimi sadece uygulama arka plandayken tetiklenir.', 'Tüm BIST, NASDAQ ve Emtia fiyatları (Gram Altın/Gümüş dahil) ve mum grafikleri gerçek Yahoo Finance canlı akışına bağlandı; günlük % değişim hesabı düzeltildi.', 'Model Portföy ve Ayarlar bölümüne onaylı "Portföyü Sıfırla" özelliği ve kalıcı portföy kaydı eklendi.', '2D Pixel-Art Ofis zemin tasarımı baştan sona yenilendi: oda bazlı özel parke/karo dokuları, yönetici halıları, mermer koridor, pirinç kapı eşikleri ve duvar gölgeleri.'] },
   { version: 'v3.0.0', date: '29 Aralık 2026', title: 'Tam KocFin Web Platformu + Pixel-Art AI Ofis + Bildirim Deep-Link', items: ['Orijinal KocFin resmi logoları, çift şerit BIST & NASDAQ Ticker ve tüm sayfalar (Hisse Detay + Lightweight Charts, TEFAS + SPK Fon Riski, Emtialar, GTL Model Portföy, İndikatörler Rehberi, Bildirimler Merkezi, Sürüm Geçmişi) geri getirildi.', 'Bildirime dokununca (Android durum çubuğu, web bildirimi, toast veya bildirim geçmişi) doğrudan ilgili Hisse, Fon, Emtia, Portföy veya Haber sayfası açılır.', 'Tek tıkla Ajanları İzle ile 2D Pixel-Art ofise tam ekran geçiş.'] },
   { version: 'v2.1.0', date: '29 Aralık 2026', title: 'Doğrudan NVIDIA NIM Bağlantısı & 6 Kategorili Bildirimler', items: ['Sunucu adresi zorunluluğu kaldırıldı; API anahtarı ile APK doğrudan NVIDIA NIM modeline bağlanır.', '6 ayrı kategoride açılıp kapatılabilen Android & Web bildirim sistemi eklendi.'] },

@@ -1,21 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ArrowLeft, Bot, Eye, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
 import type { AgentId, MarketPriceItem } from '../../types';
-import { buildHistoricalCandles, COMMODITIES_CATALOG, computeTechnicalSummary } from '../../data/kocfinCatalog';
+import { buildHistoricalCandles, COMMODITIES_CATALOG, computeTechnicalSummary, type CandleBar } from '../../data/kocfinCatalog';
 import { LightweightChartBox } from './LightweightChartBox';
 
 interface CommoditiesViewProps {
   selectedId: string | null;
   prices: Record<string, MarketPriceItem>;
+  heldSymbols: Set<string>;
   isDarkTheme: boolean;
   onSelectCommodity: (id: string | null) => void;
   onWatchAgents: (agentId: AgentId) => void;
-  onRunAnalysis: (agentId: string, symbol?: string, prompt?: string) => Promise<any>;
+  onRunAnalysis: (agentId: string, symbol?: string, prompt?: string, isHeld?: boolean) => Promise<any>;
 }
 
 export const CommoditiesView: React.FC<CommoditiesViewProps> = ({
   selectedId,
   prices,
+  heldSymbols,
   isDarkTheme,
   onSelectCommodity,
   onWatchAgents,
@@ -23,15 +25,22 @@ export const CommoditiesView: React.FC<CommoditiesViewProps> = ({
 }) => {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiReport, setAiReport] = useState<string | null>(null);
+  const [liveCandles, setLiveCandles] = useState<CandleBar[] | null>(null);
 
   const selected = selectedId ? COMMODITIES_CATALOG.find(c => c.id === selectedId) || COMMODITIES_CATALOG[0] : null;
   const liveSelected = selected ? prices[selected.id] : undefined;
   const currentPrice = selected ? (liveSelected?.price ?? selected.price) : 0;
+  const isHeld = selected ? heldSymbols.has(selected.id.toUpperCase()) : false;
+
+  const handleCandlesLoaded = useCallback((bars: CandleBar[]) => {
+    setLiveCandles(bars);
+  }, []);
 
   const tech = useMemo(() => {
     if (!selected) return null;
-    return computeTechnicalSummary(buildHistoricalCandles(selected.id, currentPrice, 90));
-  }, [selected, currentPrice]);
+    const bars = liveCandles && liveCandles.length >= 15 ? liveCandles : buildHistoricalCandles(selected.id, currentPrice, 90);
+    return computeTechnicalSummary(bars, isHeld);
+  }, [selected, currentPrice, liveCandles, isHeld]);
 
   if (selected && tech) {
     const chg = liveSelected?.change_pct ?? selected.changePct;
@@ -41,7 +50,7 @@ export const CommoditiesView: React.FC<CommoditiesViewProps> = ({
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-start gap-3">
             <button
-              onClick={() => { setAiReport(null); onSelectCommodity(null); }}
+              onClick={() => { setAiReport(null); setLiveCandles(null); onSelectCommodity(null); }}
               className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-500"
             >
               <ArrowLeft size={16} />
@@ -71,7 +80,29 @@ export const CommoditiesView: React.FC<CommoditiesViewProps> = ({
         </div>
 
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-          <LightweightChartBox symbol={selected.id} currentPrice={currentPrice} isDarkTheme={isDarkTheme} height={290} />
+          <LightweightChartBox
+            symbol={selected.id}
+            currentPrice={currentPrice}
+            isDarkTheme={isDarkTheme}
+            height={290}
+            onCandlesLoaded={handleCandlesLoaded}
+          />
+        </div>
+
+        {/* Commodity Technical Indicators Summary */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {tech.indicators.slice(0, 4).map(ind => (
+            <div key={ind.name} className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-slate-500">{ind.name}</span>
+                <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
+                  ind.tone === 'buy' ? 'bg-emerald-500/15 text-emerald-500' : ind.tone === 'sell' ? 'bg-rose-500/15 text-rose-500' : 'bg-amber-500/15 text-amber-500'
+                }`}>{ind.badge}</span>
+              </div>
+              <div className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">{ind.value}</div>
+              <div className="text-[10px] text-slate-400">{ind.detail}</div>
+            </div>
+          ))}
         </div>
 
         <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
@@ -88,7 +119,15 @@ export const CommoditiesView: React.FC<CommoditiesViewProps> = ({
             onClick={async () => {
               setAiLoading(true);
               try {
-                const res = await onRunAnalysis('demir', selected.id, `${selected.name} (${cur}${currentPrice}) için RSI=${tech.rsi14}, Skor=${tech.score}/100. Emtia ve hedge değerlendirmesi yap.`);
+                const holdNote = isHeld
+                  ? 'Bu emtia portföyümüzde mevcut.'
+                  : 'Bu emtia portföyümüzde bulunmuyor (kesinlikle SAT sinyali verme, AL veya BEKLE belirt).';
+                const res = await onRunAnalysis(
+                  'demir',
+                  selected.id,
+                  `${selected.name} (${cur}${currentPrice}) için RSI=${tech.rsi14}, Skor=${tech.score}/100. ${holdNote} Tamamen Türkçe emtia ve hedge değerlendirmesi yap.`,
+                  isHeld
+                );
                 setAiReport(res?.analysis || 'Emtia analizi tamamlandı.');
               } finally {
                 setAiLoading(false);
@@ -97,9 +136,9 @@ export const CommoditiesView: React.FC<CommoditiesViewProps> = ({
             disabled={aiLoading}
             className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs flex items-center gap-2"
           >
-            <Sparkles size={14} /> {aiLoading ? 'Demir Analiz Ediyor...' : `${selected.id} İçin AI Analiz İste`}
+            <Sparkles size={14} /> {aiLoading ? 'Demir Türkçe Analiz Hazırlıyor...' : `${selected.id} İçin Canlı AI Analiz İste`}
           </button>
-          {aiReport && <p className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs leading-relaxed">{aiReport}</p>}
+          {aiReport && <p className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs leading-relaxed whitespace-pre-line">{aiReport}</p>}
         </div>
       </div>
     );

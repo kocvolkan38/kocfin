@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -6,25 +6,33 @@ import {
   Building,
   CheckCircle2,
   Eye,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import type { AgentId } from '../../types';
 import { TEFAS_FUNDS_CATALOG, type TefasFundItem } from '../../data/kocfinCatalog';
+import type { LiveTefasFundQuote } from '../../services/liveMarketService';
 import { LightweightChartBox } from './LightweightChartBox';
 
 interface TefasFundsViewProps {
   selectedCode: string | null;
+  liveFunds: Record<string, LiveTefasFundQuote>;
+  heldSymbols: Set<string>;
   isDarkTheme: boolean;
+  onRefreshFunds?: () => void;
   onSelectFund: (code: string | null) => void;
   onWatchAgents: (agentId: AgentId) => void;
-  onRunAnalysis: (agentId: string, symbol?: string, prompt?: string) => Promise<any>;
+  onRunAnalysis: (agentId: string, symbol?: string, prompt?: string, isHeld?: boolean) => Promise<any>;
 }
 
 export const TefasFundsView: React.FC<TefasFundsViewProps> = ({
   selectedCode,
+  liveFunds,
+  heldSymbols,
   isDarkTheme,
+  onRefreshFunds,
   onSelectFund,
   onWatchAgents,
   onRunAnalysis,
@@ -33,12 +41,37 @@ export const TefasFundsView: React.FC<TefasFundsViewProps> = ({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiText, setAiText] = useState<string | null>(null);
 
-  const selectedFund: TefasFundItem | null = selectedCode
-    ? TEFAS_FUNDS_CATALOG.find(f => f.code === selectedCode) || TEFAS_FUNDS_CATALOG[0]
+  const mergedFunds = useMemo<Array<TefasFundItem & { isLive?: boolean; priceDate?: string }>>(() => {
+    return TEFAS_FUNDS_CATALOG.map(base => {
+      const live = liveFunds[base.code];
+      if (!live) return base;
+      return {
+        ...base,
+        price: live.price > 0 ? live.price : base.price,
+        dailyChangePct: live.dailyChangePct ?? base.dailyChangePct,
+        return1m: live.return1m ?? base.return1m,
+        return3m: live.return3m ?? base.return3m,
+        return1y: live.return1y ?? base.return1y,
+        portfolioSizeTL: live.portfolioSizeTL && live.portfolioSizeTL > 0 ? live.portfolioSizeTL : base.portfolioSizeTL,
+        investorCount: live.investorCount && live.investorCount > 0 ? live.investorCount : base.investorCount,
+        isLive: true,
+        priceDate: live.date,
+      };
+    });
+  }, [liveFunds]);
+
+  const formatFundPrice = (p: number) =>
+    p >= 100
+      ? `₺${p.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
+      : `₺${p.toFixed(6)}`;
+
+  const selectedFund = selectedCode
+    ? mergedFunds.find(f => f.code === selectedCode) || mergedFunds[0]
     : null;
 
   if (selectedFund) {
     const spk = selectedFund.spkRisk;
+    const isHeld = heldSymbols.has(selectedFund.code.toUpperCase());
     const complianceStyle =
       spk.compliance === 'UYUMLU'
         ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
@@ -70,14 +103,27 @@ export const TefasFundsView: React.FC<TefasFundsViewProps> = ({
                 <span className={`px-2.5 py-0.5 rounded-lg text-[11px] font-mono font-bold border ${complianceStyle}`}>
                   SPK: {spk.compliance} • Risk: {spk.riskLevel}
                 </span>
+                {selectedFund.isLive && (
+                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
+                    ● Canlı TEFAS ({selectedFund.priceDate || 'Güncel'})
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{selectedFund.name} • {selectedFund.manager}</p>
             </div>
           </div>
 
           <div className="text-right font-mono">
-            <div className="text-2xl font-extrabold text-slate-900 dark:text-white">₺{selectedFund.price.toFixed(4)}</div>
-            <div className="text-xs font-bold text-emerald-500">1 Yıl: +%{selectedFund.return1y} • Skor: {selectedFund.kocfinScore}/100</div>
+            <div className="text-2xl font-extrabold text-slate-900 dark:text-white">{formatFundPrice(selectedFund.price)}</div>
+            <div className="text-xs font-bold flex items-center justify-end gap-2">
+              <span className={selectedFund.dailyChangePct >= 0 ? 'text-emerald-500' : 'text-rose-500'}>
+                Günlük: {selectedFund.dailyChangePct >= 0 ? '+' : ''}%{selectedFund.dailyChangePct.toFixed(3)}
+              </span>
+              <span className="text-slate-400">•</span>
+              <span className={selectedFund.return1y >= 0 ? 'text-emerald-500' : 'text-rose-500'}>
+                1 Yıl: {selectedFund.return1y >= 0 ? '+' : ''}%{selectedFund.return1y}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -174,7 +220,13 @@ export const TefasFundsView: React.FC<TefasFundsViewProps> = ({
               onClick={async () => {
                 setAiLoading(true);
                 try {
-                  const res = await onRunAnalysis('dogan', selectedFund.code, `${selectedFund.code} (${selectedFund.name}) fonunun SPK risk uyumu ${spk.compliance}, 1 yıllık getirisi %${selectedFund.return1y}. Değerlendir.`);
+                  const holdNote = isHeld ? 'Bu fon portföyümüzde mevcut.' : 'Bu fon portföyümüzde yok (SAT sinyali üretme, AL veya BEKLE belirt).';
+                  const res = await onRunAnalysis(
+                    'dogan',
+                    selectedFund.code,
+                    `${selectedFund.code} (${selectedFund.name}) birim pay fiyatı ${formatFundPrice(selectedFund.price)}, SPK risk uyumu ${spk.compliance}, 1 yıllık getirisi %${selectedFund.return1y}. ${holdNote} Tamamen Türkçe değerlendir.`,
+                    isHeld
+                  );
                   setAiText(res?.analysis || 'Fon analizi tamamlandı.');
                 } finally {
                   setAiLoading(false);
@@ -183,9 +235,9 @@ export const TefasFundsView: React.FC<TefasFundsViewProps> = ({
               disabled={aiLoading}
               className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2"
             >
-              <Sparkles size={14} /> {aiLoading ? 'Doğan İnceliyor...' : `${selectedFund.code} İçin AI Fon Analizi İste`}
+              <Sparkles size={14} /> {aiLoading ? 'Doğan Türkçe Analiz Hazırlıyor...' : `${selectedFund.code} İçin Canlı AI Fon Analizi İste`}
             </button>
-            {aiText && <p className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs leading-relaxed">{aiText}</p>}
+            {aiText && <p className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs leading-relaxed whitespace-pre-line">{aiText}</p>}
           </div>
         </div>
       </div>
@@ -193,19 +245,37 @@ export const TefasFundsView: React.FC<TefasFundsViewProps> = ({
   }
 
   // Fund list view
-  const cats = ['ALL', 'Para Piyasası', 'Teknoloji', 'Hisse Senedi', 'Serbest Fon'];
-  const list = TEFAS_FUNDS_CATALOG.filter(f => catFilter === 'ALL' || f.category === catFilter);
+  const cats = ['ALL', 'Para Piyasası', 'Hisse Senedi', 'Serbest Fon'];
+  const list = mergedFunds.filter(f => catFilter === 'ALL' || f.category === catFilter);
+  const liveCount = Object.keys(liveFunds).length;
 
   return (
     <div className="max-w-6xl mx-auto space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">TEFAS & Banka Fonları + SPK Risk Denetimi</h2>
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">TEFAS & Banka Fonları + SPK Risk Denetimi</h2>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+              liveCount > 0
+                ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+                : 'bg-sky-500/15 text-sky-400 border-sky-500/30'
+            }`}>
+              {liveCount > 0 ? `● Canlı TEFAS (${liveCount} Fon)` : 'TEFAS Güncel Referans'}
+            </span>
+          </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            GTL/TI1 Banka-Özel fonlar dahil tüm fonlarda yoğunlaşma, likidite ve Eylül 2026 SPK uyum analizi
+            Resmi TEFAS API üzerinden canlı birim pay fiyatları, günlük/yıllık getiriler ve Eylül 2026 SPK risk denetimi
           </p>
         </div>
-        <div className="flex gap-1.5 flex-wrap">
+        <div className="flex gap-1.5 flex-wrap items-center">
+          {onRefreshFunds && (
+            <button
+              onClick={onRefreshFunds}
+              className="px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500 flex items-center gap-1"
+            >
+              <RefreshCw size={12} /> TEFAS Yenile
+            </button>
+          )}
           {cats.map(c => (
             <button
               key={c}
@@ -249,16 +319,20 @@ export const TefasFundsView: React.FC<TefasFundsViewProps> = ({
 
             <div className="grid grid-cols-4 gap-2 pt-1 font-mono text-xs">
               <div>
-                <span className="text-[10px] text-slate-400 block">Fiyat</span>
-                <strong>₺{f.price.toFixed(4)}</strong>
+                <span className="text-[10px] text-slate-400 block">Birim Fiyat</span>
+                <strong>{formatFundPrice(f.price)}</strong>
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 block">1 Ay</span>
-                <strong className="text-emerald-500">+%{f.return1m}</strong>
+                <strong className={f.return1m >= 0 ? 'text-emerald-500' : 'text-rose-500'}>
+                  {f.return1m >= 0 ? '+' : ''}%{f.return1m}
+                </strong>
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 block">1 Yıl</span>
-                <strong className="text-emerald-500">+%{f.return1y}</strong>
+                <strong className={f.return1y >= 0 ? 'text-emerald-500' : 'text-rose-500'}>
+                  {f.return1y >= 0 ? '+' : ''}%{f.return1y}
+                </strong>
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 block">KocFin Skor</span>

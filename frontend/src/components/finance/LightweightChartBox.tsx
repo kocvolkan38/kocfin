@@ -9,6 +9,7 @@ interface LightweightChartBoxProps {
   isDarkTheme: boolean;
   mode?: 'candle' | 'area';
   height?: number;
+  onCandlesLoaded?: (candles: CandleBar[]) => void;
 }
 
 const RANGES = [
@@ -18,19 +19,26 @@ const RANGES = [
   { id: '1Y', label: '1 Yıl', days: 320 },
 ];
 
+const TEFAS_SET = new Set(['GTL', 'PPZ', 'TI1', 'TI3', 'MAC']);
+
 export const LightweightChartBox: React.FC<LightweightChartBoxProps> = ({
   symbol,
   currentPrice,
   isDarkTheme,
   mode = 'candle',
-  height = 280,
+  height = 290,
+  onCandlesLoaded,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [rangeId, setRangeId] = useState<'1M' | '3M' | '6M' | '1Y'>('3M');
   const [liveBars, setLiveBars] = useState<CandleBar[] | null>(null);
   const [isLiveSource, setIsLiveSource] = useState(false);
 
-  // Fetch real Yahoo Finance OHLC candles when symbol/range changes
+  // Toggleable chart indicator overlays (restored from kocfin-eski!)
+  const [showEma20, setShowEma20] = useState(true);
+  const [showEma50, setShowEma50] = useState(true);
+  const [showBollinger, setShowBollinger] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
     setIsLiveSource(false);
@@ -42,6 +50,7 @@ export const LightweightChartBox: React.FC<LightweightChartBoxProps> = ({
         if (bars && bars.length >= 5) {
           setLiveBars(bars);
           setIsLiveSource(true);
+          onCandlesLoaded?.(bars);
         }
       })
       .catch(() => {});
@@ -49,7 +58,7 @@ export const LightweightChartBox: React.FC<LightweightChartBoxProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [symbol, rangeId]);
+  }, [symbol, rangeId, onCandlesLoaded]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -57,6 +66,8 @@ export const LightweightChartBox: React.FC<LightweightChartBoxProps> = ({
 
     const days = RANGES.find(r => r.id === rangeId)?.days || 90;
     const candles = liveBars && liveBars.length >= 5 ? liveBars : buildHistoricalCandles(symbol, currentPrice, days);
+    const dec = currentPrice < 10 ? 4 : 2;
+    const round = (n: number) => Number(n.toFixed(dec));
 
     const chart = createChart(el, {
       width: el.clientWidth || 600,
@@ -95,19 +106,48 @@ export const LightweightChartBox: React.FC<LightweightChartBoxProps> = ({
       });
       candleSeries.setData(candles);
 
-      // EMA-20 trend overlay
-      const k = 2 / 21;
-      let emaVal = candles[0]?.close || currentPrice;
-      const emaData = candles.map(c => {
-        emaVal = c.close * k + emaVal * (1 - k);
-        return { time: c.time, value: Number(emaVal.toFixed(currentPrice < 10 ? 4 : 2)) };
-      });
-      const emaLine = chart.addLineSeries({
-        color: '#38bdf8',
-        lineWidth: 1,
-        priceLineVisible: false,
-      });
-      emaLine.setData(emaData);
+      const calcEmaSeries = (period: number) => {
+        const k = 2 / (period + 1);
+        let e = candles[0]?.close || currentPrice;
+        return candles.map(c => {
+          e = c.close * k + e * (1 - k);
+          return { time: c.time, value: round(e) };
+        });
+      };
+
+      if (showEma20) {
+        const ema20Line = chart.addLineSeries({
+          color: '#38bdf8',
+          lineWidth: 1,
+          priceLineVisible: false,
+        });
+        ema20Line.setData(calcEmaSeries(20));
+      }
+
+      if (showEma50) {
+        const ema50Line = chart.addLineSeries({
+          color: '#f59e0b',
+          lineWidth: 2,
+          priceLineVisible: false,
+        });
+        ema50Line.setData(calcEmaSeries(50));
+      }
+
+      if (showBollinger && candles.length >= 20) {
+        const upperData: Array<{ time: string; value: number }> = [];
+        const lowerData: Array<{ time: string; value: number }> = [];
+        for (let i = 19; i < candles.length; i++) {
+          const slice = candles.slice(i - 19, i + 1).map(x => x.close);
+          const mean = slice.reduce((a, b) => a + b, 0) / 20;
+          const std = Math.sqrt(slice.reduce((a, b) => a + (b - mean) ** 2, 0) / 20);
+          upperData.push({ time: candles[i].time, value: round(mean + 2 * std) });
+          lowerData.push({ time: candles[i].time, value: round(Math.max(0.0001, mean - 2 * std)) });
+        }
+        const bbUp = chart.addLineSeries({ color: 'rgba(168, 85, 247, 0.75)', lineWidth: 1, priceLineVisible: false });
+        const bbLo = chart.addLineSeries({ color: 'rgba(168, 85, 247, 0.75)', lineWidth: 1, priceLineVisible: false });
+        bbUp.setData(upperData);
+        bbLo.setData(lowerData);
+      }
     }
 
     chart.timeScale().fitContent();
@@ -123,23 +163,52 @@ export const LightweightChartBox: React.FC<LightweightChartBoxProps> = ({
       ro.disconnect();
       chart.remove();
     };
-  }, [symbol, currentPrice, isDarkTheme, mode, rangeId, height, liveBars]);
+  }, [symbol, currentPrice, isDarkTheme, mode, rangeId, height, liveBars, showEma20, showEma50, showBollinger]);
+
+  const isTefas = TEFAS_SET.has(symbol.toUpperCase());
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-            TradingView Lightweight Charts • {mode === 'area' ? 'Alan Grafiği' : 'Mum + EMA20'}
-          </span>
+        <div className="flex items-center gap-1.5 flex-wrap">
           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
             isLiveSource
               ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
               : 'bg-slate-500/10 text-slate-400 border-slate-500/20'
           }`}>
-            {isLiveSource ? '● Canlı Yahoo OHLC' : '○ Yerel Seri'}
+            {isLiveSource ? (isTefas ? '● Canlı TEFAS NAV' : '● Canlı Yahoo OHLC') : '○ Yerel Seri'}
           </span>
+
+          {mode === 'candle' && (
+            <>
+              <button
+                onClick={() => setShowEma20(v => !v)}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border transition ${
+                  showEma20 ? 'bg-sky-500/15 text-sky-400 border-sky-500/40' : 'bg-slate-200 dark:bg-slate-800 text-slate-500 border-transparent'
+                }`}
+              >
+                EMA20
+              </button>
+              <button
+                onClick={() => setShowEma50(v => !v)}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border transition ${
+                  showEma50 ? 'bg-amber-500/15 text-amber-400 border-amber-500/40' : 'bg-slate-200 dark:bg-slate-800 text-slate-500 border-transparent'
+                }`}
+              >
+                EMA50
+              </button>
+              <button
+                onClick={() => setShowBollinger(v => !v)}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border transition ${
+                  showBollinger ? 'bg-purple-500/15 text-purple-400 border-purple-500/40' : 'bg-slate-200 dark:bg-slate-800 text-slate-500 border-transparent'
+                }`}
+              >
+                Bollinger (20,2σ)
+              </button>
+            </>
+          )}
         </div>
+
         <div className="flex items-center gap-1">
           {RANGES.map(r => (
             <button

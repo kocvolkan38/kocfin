@@ -563,3 +563,130 @@ def analyze_instrument(symbol: str, market_hint: str = "BIST") -> Optional[Dict[
         "composite": composite,
         "market": market_hint
     }
+
+
+# ─── Live TEFAS Mutual Fund Data (Official tefas.gov.tr/api/funds) ───
+
+TEFAS_HEADERS = {
+    "Accept": "application/json, text/plain, */*",
+    "Content-Type": "application/json",
+    "Origin": "https://www.tefas.gov.tr",
+    "Referer": "https://www.tefas.gov.tr/tr/fon-karsilastirma",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0.0.0 Safari/537.36",
+}
+TEFAS_BASE = "https://www.tefas.gov.tr/api/funds"
+TRACKED_TEFAS_CODES = ["GTL", "PPZ", "TI1", "TI3", "MAC"]
+
+_tefas_cache: Dict[str, Dict[str, Any]] = {}
+_tefas_cache_time: float = 0.0
+
+def fetch_live_tefas_funds(codes: Optional[List[str]] = None, force: bool = False) -> Dict[str, Dict[str, Any]]:
+    """Fetches real live NAV prices, daily change, AUM, investor count, and 1m/3m/1y returns from official TEFAS API."""
+    from datetime import date, timedelta
+    global _tefas_cache, _tefas_cache_time
+
+    now = time.time()
+    if not force and _tefas_cache and (now - _tefas_cache_time < 300):
+        return _tefas_cache
+
+    target_codes = [c.upper() for c in (codes or TRACKED_TEFAS_CODES)]
+    target_set = set(target_codes)
+    today = date.today()
+    past = today - timedelta(days=14)
+    start_ymd = past.strftime("%Y%m%d")
+    end_ymd = today.strftime("%Y%m%d")
+
+    results: Dict[str, Dict[str, Any]] = {}
+
+    # 1. Fetch latest price, daily change, AUM, investor count for each tracked fund
+    for fcode in target_codes:
+        try:
+            payload = {
+                "fonTipi": "YAT", "fonKodu": fcode, "aramaMetni": None, "fonTurKod": None,
+                "fonGrubu": None, "sfonTurKod": None, "fonTurAciklama": None, "kurucuKod": None,
+                "basTarih": start_ymd, "bitTarih": end_ymd,
+                "basSira": 1, "bitSira": 5, "dil": "TR",
+                "sFonTurKod": "", "fonKod": fcode, "fonGrup": "", "fonUnvanTip": "",
+            }
+            resp = requests.post(f"{TEFAS_BASE}/fonGnlBlgSiraliGetir", json=payload, headers=TEFAS_HEADERS, timeout=10)
+            if resp.status_code == 200:
+                rows = resp.json().get("resultList") or []
+                if rows:
+                    r0 = rows[0]
+                    r1 = rows[1] if len(rows) > 1 else None
+                    p0 = float(r0.get("fiyat") or 0)
+                    p1 = float(r1.get("fiyat") or p0) if r1 else p0
+                    chg = round(((p0 - p1) / p1) * 100, 3) if p1 > 0 else 0.0
+                    results[fcode] = {
+                        "code": fcode,
+                        "name": r0.get("fonUnvan") or fcode,
+                        "date": r0.get("tarih") or today.isoformat(),
+                        "price": round(p0, 6),
+                        "dailyChangePct": chg,
+                        "portfolioSizeTL": float(r0.get("portfoyBuyukluk") or 0),
+                        "investorCount": int(r0.get("kisiSayisi") or 0),
+                        "source": "tefas",
+                    }
+        except Exception:
+            continue
+
+    # 2. Enrich with 1m / 3m / 1y returns from fonGetiriBazliBilgiGetir (both TEFAS & bank-exclusive)
+    for islem in (1, 0):
+        try:
+            payload = {
+                "dil": "TR", "fonTipi": "YAT", "kurucuKodu": None, "sfonTurKod": None,
+                "fonTurAciklama": None, "islem": islem, "fonTurKod": None, "fonGrubu": None,
+                "donemGetiri1a": "1", "donemGetiri3a": "1", "donemGetiri6a": "1",
+                "donemGetiri1y": "1", "donemGetiriyb": "1", "donemGetiri3y": "1", "donemGetiri5y": "1",
+                "basTarih": None, "bitTarih": None, "calismaTipi": 2, "getiriOrani": "1",
+            }
+            resp = requests.post(f"{TEFAS_BASE}/fonGetiriBazliBilgiGetir", json=payload, headers=TEFAS_HEADERS, timeout=12)
+            if resp.status_code == 200:
+                for row in resp.json().get("resultList") or []:
+                    code = (row.get("fonKodu") or "").upper()
+                    if code in target_set:
+                        entry = results.setdefault(code, {"code": code, "source": "tefas"})
+                        if row.get("getiri1a") is not None:
+                            entry["return1m"] = round(float(row["getiri1a"]), 2)
+                        if row.get("getiri3a") is not None:
+                            entry["return3m"] = round(float(row["getiri3a"]), 2)
+                        if row.get("getiri1y") is not None:
+                            entry["return1y"] = round(float(row["getiri1y"]), 2)
+        except Exception:
+            continue
+
+    if results:
+        _tefas_cache = results
+        _tefas_cache_time = now
+    return _tefas_cache
+
+def fetch_tefas_fund_candles(fund_code: str, range_str: str = "3mo") -> List[Dict[str, Any]]:
+    """Fetches real daily NAV history from official TEFAS API formatted as Lightweight Charts candles."""
+    from datetime import date, timedelta
+    code = fund_code.strip().upper()
+    days_map = {"1mo": 32, "3mo": 95, "6mo": 185, "1y": 365}
+    days = days_map.get(range_str, 95)
+    today = date.today()
+    past = today - timedelta(days=days)
+    try:
+        payload = {
+            "fonTipi": "YAT", "fonKodu": code, "aramaMetni": None, "fonTurKod": None,
+            "fonGrubu": None, "sfonTurKod": None, "fonTurAciklama": None, "kurucuKod": None,
+            "basTarih": past.strftime("%Y%m%d"), "bitTarih": today.strftime("%Y%m%d"),
+            "basSira": 1, "bitSira": 400, "dil": "TR",
+            "sFonTurKod": "", "fonKod": code, "fonGrup": "", "fonUnvanTip": "",
+        }
+        resp = requests.post(f"{TEFAS_BASE}/fonGnlBlgSiraliGetir", json=payload, headers=TEFAS_HEADERS, timeout=12)
+        if resp.status_code != 200:
+            return []
+        rows = resp.json().get("resultList") or []
+        by_day: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            t_str = str(r.get("tarih") or "")[:10]
+            p = float(r.get("fiyat") or 0)
+            if len(t_str) == 10 and p > 0:
+                val = round(p, 6)
+                by_day[t_str] = {"time": t_str, "open": val, "high": val, "low": val, "close": val}
+        return [by_day[k] for k in sorted(by_day.keys())]
+    except Exception:
+        return []

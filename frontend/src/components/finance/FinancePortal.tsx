@@ -45,12 +45,13 @@ import {
   type PortfolioTx,
 } from '../../data/kocfinCatalog';
 import type { AppNotificationItem, NotificationRoute } from '../../services/notifications';
+import type { LiveTefasFundQuote } from '../../services/liveMarketService';
 import { MarketTicker } from './MarketTicker';
 import { SettingsPanel } from './SettingsPanel';
 import { StockDetailView } from './StockDetailView';
 import { TefasFundsView } from './TefasFundsView';
 import { CommoditiesView } from './CommoditiesView';
-import { ModelPortfolioView } from './ModelPortfolioView';
+import { ModelPortfolioView, type AutonomousScanReport } from './ModelPortfolioView';
 import { IndicatorsGuideView, NotificationsCenterView, VersionHistoryView } from './ReferenceViews';
 
 type PortalRoute =
@@ -71,7 +72,9 @@ type PortalRoute =
 interface FinancePortalProps {
   portfolio: PortfolioData | null;
   transactions: PortfolioTx[];
+  lastScanReport: AutonomousScanReport | null;
   prices: Record<string, MarketPriceItem>;
+  liveFunds: Record<string, LiveTefasFundQuote>;
   isLivePrices: boolean;
   lastPricesSync: string | null;
   agents: AgentInfo[];
@@ -87,11 +90,12 @@ interface FinancePortalProps {
   radioEnabled: boolean;
   onConsumePendingRoute: () => void;
   onRefreshPrices: () => void;
+  onRefreshFunds: () => void;
   onResetPortfolio: (initialCapital?: number) => Promise<void>;
   onWatchAgents: (focusAgentId?: AgentId) => void;
-  onRunAnalysis: (agentId: string, symbol?: string, prompt?: string) => Promise<any>;
+  onRunAnalysis: (agentId: string, symbol?: string, prompt?: string, isHeld?: boolean) => Promise<any>;
   onDispatchNews: (headline: string, market: string, impact: string) => void;
-  onTriggerAutonomousScan: () => void;
+  onTriggerAutonomousScan: () => Promise<AutonomousScanReport>;
   onNavigateFromNotification: (route: NotificationRoute) => void;
   onClearNotifications: () => void;
   onToggleTheme: () => void;
@@ -106,7 +110,9 @@ const WATCHLIST_KEY = 'kocfin_watchlist_v1';
 export const FinancePortal: React.FC<FinancePortalProps> = ({
   portfolio,
   transactions,
+  lastScanReport,
   prices,
+  liveFunds,
   isLivePrices,
   lastPricesSync,
   agents,
@@ -122,6 +128,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
   radioEnabled,
   onConsumePendingRoute,
   onRefreshPrices,
+  onRefreshFunds,
   onResetPortfolio,
   onWatchAgents,
   onRunAnalysis,
@@ -211,6 +218,11 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
     setRoute('funds');
   };
 
+  const heldSymbols = useMemo(
+    () => new Set((portfolio?.top_holdings || []).map(h => h.symbol.toUpperCase())),
+    [portfolio]
+  );
+
   const marketStocks = useMemo(() => {
     const base =
       route === 'bist'
@@ -228,10 +240,11 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
         const live = prices[s.symbol];
         const price = live?.price ?? s.basePrice;
         const changePct = live?.change_pct ?? s.changePct;
-        const tech = computeTechnicalSummary(buildHistoricalCandles(s.symbol, price, 60));
-        return { ...s, price, changePct, tech };
+        const isHeld = heldSymbols.has(s.symbol.toUpperCase());
+        const tech = computeTechnicalSummary(buildHistoricalCandles(s.symbol, price, 60), isHeld);
+        return { ...s, price, changePct, tech, isHeld };
       });
-  }, [route, searchQuery, prices, watchlist]);
+  }, [route, searchQuery, prices, watchlist, heldSymbols]);
 
   const activeAgentCount = agents.filter(a => a.shiftStatus !== 'OUT_OF_OFFICE').length;
 
@@ -556,11 +569,18 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
             <div className="max-w-6xl mx-auto space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-                    {route === 'bist' ? 'Borsa İstanbul (BIST)' : route === 'nasdaq' ? 'NASDAQ 100 Hisseleri' : 'İzleme Listesi (Watchlist)'}
-                  </h2>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+                      {route === 'bist' ? 'Borsa İstanbul (BIST)' : route === 'nasdaq' ? 'NASDAQ 100 Hisseleri' : 'İzleme Listesi (Watchlist)'}
+                    </h2>
+                    {route === 'bist' && (
+                      <span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 inline-flex items-center gap-1">
+                        <Clock size={10} /> BIST verileri 15 dk gecikmelidir
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Grafik, RSI/EMA/MACD ve AI uzman yorumu için herhangi bir hisseye tıklayın
+                    Canlı mum grafikleri, 8 teknik indikatör (RSI/EMA/MACD/Bollinger/Pivot) ve Türkçe AI analizi için herhangi bir hisseye tıklayın
                   </p>
                 </div>
                 <div className="relative">
@@ -616,7 +636,11 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
                             <td className="px-4 py-3 text-right font-mono">{s.tech.rsi14.toFixed(1)}</td>
                             <td className="px-4 py-3 text-center">
                               <span className={`px-2 py-0.5 rounded-lg font-mono font-bold text-[10px] ${
-                                s.tech.score >= 70 ? 'bg-emerald-500/15 text-emerald-500' : s.tech.score >= 50 ? 'bg-sky-500/15 text-sky-500' : 'bg-rose-500/15 text-rose-500'
+                                s.tech.signal === 'GÜÇLÜ AL' || s.tech.signal === 'AL'
+                                  ? 'bg-emerald-500/15 text-emerald-500'
+                                  : s.tech.signal === 'SAT'
+                                  ? 'bg-rose-500/15 text-rose-500'
+                                  : 'bg-amber-500/15 text-amber-500'
                               }`}>
                                 {s.tech.score} • {s.tech.signal}
                               </span>
@@ -644,6 +668,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
             <StockDetailView
               symbol={selectedStock}
               prices={prices}
+              isHeld={heldSymbols.has(selectedStock.toUpperCase())}
               isDarkTheme={isDarkTheme}
               isWatched={watchlist.includes(selectedStock)}
               onToggleWatch={toggleWatch}
@@ -657,7 +682,10 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
           {route === 'funds' && (
             <TefasFundsView
               selectedCode={selectedFundCode}
+              liveFunds={liveFunds}
+              heldSymbols={heldSymbols}
               isDarkTheme={isDarkTheme}
+              onRefreshFunds={onRefreshFunds}
               onSelectFund={setSelectedFundCode}
               onWatchAgents={onWatchAgents}
               onRunAnalysis={onRunAnalysis}
@@ -669,6 +697,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
             <CommoditiesView
               selectedId={selectedCommodityId}
               prices={prices}
+              heldSymbols={heldSymbols}
               isDarkTheme={isDarkTheme}
               onSelectCommodity={setSelectedCommodityId}
               onWatchAgents={onWatchAgents}
@@ -681,6 +710,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
             <ModelPortfolioView
               portfolio={portfolio}
               transactions={transactions}
+              lastScanReport={lastScanReport}
               onWatchAgents={onWatchAgents}
               onOpenStock={openStock}
               onOpenFund={openFund}

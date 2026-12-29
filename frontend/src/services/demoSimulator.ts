@@ -36,9 +36,11 @@ export function createInitialDemoPrices(): Record<string, MarketPriceItem> {
     WTI: { symbol: 'WTI', name: 'WTI Ham Petrol', market: 'EMTIA', price: 80.88, currency: 'USD', change_pct: 1.24, bid: 80.8, ask: 80.88 },
     BAKIR: { symbol: 'BAKIR', name: 'Bakır (COMEX)', market: 'EMTIA', price: 5.4965, currency: 'USD', change_pct: 1.88, bid: 5.49, ask: 5.4965 },
     USDTRY: { symbol: 'USDTRY', name: 'Dolar / Türk Lirası', market: 'FX', price: 51.6742, currency: 'TRY', change_pct: 0.05, bid: 51.6225, ask: 51.6742 },
-    GTL: { symbol: 'GTL', name: 'Garanti Portföy Para Piyasası Fonu', market: 'FON', price: 0.1398, currency: 'TRY', change_pct: 0.12, bid: 0.1398, ask: 0.1398 },
-    PPZ: { symbol: 'PPZ', name: 'Azimut Para Piyasası Fonu', market: 'FON', price: 4.8215, currency: 'TRY', change_pct: 0.12, bid: 4.8215, ask: 4.8215 },
-    TI3: { symbol: 'TI3', name: 'İş Portföy Teknoloji Karma Fonu', market: 'FON', price: 3.452, currency: 'TRY', change_pct: 1.4, bid: 3.452, ask: 3.452 },
+    GTL: { symbol: 'GTL', name: 'Garanti Portföy Birinci Para Piyasası Fonu', market: 'FON', price: 0.152538, currency: 'TRY', change_pct: 0.093, bid: 0.152538, ask: 0.152538 },
+    PPZ: { symbol: 'PPZ', name: 'Azimut Para Piyasası Fonu', market: 'FON', price: 7.470808, currency: 'TRY', change_pct: 0.1, bid: 7.470808, ask: 7.470808 },
+    TI1: { symbol: 'TI1', name: 'İş Portföy Para Piyasası (TL) Fonu', market: 'FON', price: 1888.989799, currency: 'TRY', change_pct: 0.093, bid: 1888.989799, ask: 1888.989799 },
+    TI3: { symbol: 'TI3', name: 'İş Portföy İş Bankası İştirakleri Hisse Fonu', market: 'FON', price: 0.090239, currency: 'TRY', change_pct: -0.127, bid: 0.090239, ask: 0.090239 },
+    MAC: { symbol: 'MAC', name: 'Marmara Capital Hisse Senedi Fonu', market: 'FON', price: 0.566611, currency: 'TRY', change_pct: -0.9, bid: 0.566611, ask: 0.566611 },
   };
 }
 
@@ -130,7 +132,7 @@ export function createInitialDemoPortfolio(): PortfolioData {
       { symbol: 'NVDA', name: 'NVIDIA Corporation', market: 'NASDAQ', weight: 19.5, return: 4.2, amount: 19980, currency: 'USD', entry_price: 136.1, current_price: 141.85, lock_status: '24s Kuralı Korumalı' },
       { symbol: 'THYAO', name: 'Türk Hava Yolları', market: 'BIST', weight: 16.0, return: 3.1, amount: 16390, currency: 'TRY', entry_price: 325.6, current_price: 335.75, lock_status: 'Aktif Pozisyon' },
       { symbol: 'ONS ALTIN', name: 'Altın Spot (XAU/USD)', market: 'EMTIA', weight: 12.0, return: 2.3, amount: 12290, currency: 'USD', entry_price: 3541.5, current_price: 3623.0, lock_status: 'Güvenli Liman Zırhı' },
-      { symbol: 'PPZ', name: 'Azimut Para Piyasası Fonu', market: 'FON', weight: 7.5, return: 0.9, amount: 7680, currency: 'TRY', entry_price: 4.78, current_price: 4.8215, lock_status: 'Likit Rezerv' },
+      { symbol: 'PPZ', name: 'Azimut Para Piyasası Fonu', market: 'FON', weight: 7.5, return: 0.9, amount: 7680, currency: 'TRY', entry_price: 7.40, current_price: 7.470808, lock_status: 'Likit Rezerv' },
     ],
     pending_orders: [],
     cooldowns: {},
@@ -184,20 +186,22 @@ export const DEMO_NEWS_POOL: Array<{
   { headline: 'Brent petrol stoklarında beklenmedik 3 milyon varil artış.', headlineEn: 'Unexpected 3M barrel crude build weighs on Brent.', market: 'emtia', target: 'demir', sentiment: 'negative', score: 0.82 },
 ];
 
-export function generateDemoAnalysis(agentId: AgentId, symbol?: string, prompt?: string) {
+export function generateDemoAnalysis(agentId: AgentId, symbol?: string, prompt?: string, isHeld?: boolean) {
   const sym = (symbol || (agentId === 'cengiz' ? 'THYAO' : agentId === 'asuman' ? 'NVDA' : agentId === 'demir' ? 'ONS ALTIN' : agentId === 'dogan' ? 'PPZ' : 'PORTFÖY')).toUpperCase();
+  const signalText = isHeld === false ? 'Sinyal: AL / BEKLE (Portföyde bulunmadığı için satış sinyali üretilmez).' : 'Sinyal: TUT / AL.';
   const templates: Record<string, string> = {
-    volkan: `${sym} için 100.000 TL portföy risk dengesi doğrulandı. 24 saat kuralı ve seans saatleri gözetilerek kademeli pozisyon yönetimi öneriliyor.`,
-    cengiz: `${sym} günlük RSI 54 seviyesinde pozitif momentum koruyor; EMA50 üzerinde kalıcılık sürdükçe kademeli AL stratejisi geçerli.`,
-    asuman: `${sym} kurumsal alım hacmi güçlü; büyüme çarpanları AI gelir ivmesiyle destekleniyor. Volkan'a ağırlık koruma raporu iletildi.`,
-    dogan: `${sym} yıllıklandırılmış bileşik getiri eğrisi enflasyon üstü koruma sağlıyor; likit rezerv payı %20 bandında tutulmalı.`,
-    demir: `${sym} jeopolitik risk primi ve merkez bankası talebiyle portföy sigortası görevini sürdürüyor.`,
-    mujde: `${sym} ile ilgili son 24 saatlik küresel haber akışı FinBERT skorlamasında %87 pozitif eğilim gösteriyor.`,
+    volkan: `${sym} için portföy risk dengesi doğrulandı. 24 saat kuralı ve seans saatleri gözetilerek kademeli pozisyon yönetimi öneriliyor. ${signalText}`,
+    cengiz: `${sym} günlük RSI ve EMA50 trend görünümü incelendi; destek üzerinde kalıcılık sürdükçe kademeli takip stratejisi geçerli. ${signalText}`,
+    asuman: `${sym} kurumsal alım hacmi ve büyüme çarpanları AI gelir ivmesiyle birlikte değerlendirildi. Volkan'a güncel değerlendirme iletildi. ${signalText}`,
+    dogan: `${sym} yıllıklandırılmış bileşik getiri eğrisi ve SPK likidite metrikleri incelendi; GTL hazine kalkanı dengesi korunmalı. ${signalText}`,
+    demir: `${sym} jeopolitik risk primi, USD/TRY kur etkisi ve merkez bankası talebiyle portföy sigortası kapsamında değerlendirildi. ${signalText}`,
+    mujde: `${sym} ile ilgili son 24 saatlik küresel haber akışı FinBERT duygu skorlamasında pozitif-nötr dengede seyrediyor.`,
   };
-  const base = templates[agentId] || `${sym} için çoklu teknik ve makro tarama tamamlandı. Risk-getiri oranı dengeli görünüyor.`;
-  const extra = prompt ? ` (Not: "${prompt.slice(0, 40)}")` : '';
+  const base = templates[agentId] || `${sym} için çoklu teknik ve makro tarama tamamlandı. ${signalText}`;
+  const extra = prompt ? '' : '';
   return {
     analysis: base + extra,
+    action: (isHeld === false ? 'BEKLE' : 'TUT') as 'AL' | 'BEKLE' | 'TUT' | 'SAT',
     mode: 'demo',
     confidence: 86 + Math.floor(Math.random() * 10),
     office_action: {

@@ -156,14 +156,28 @@ class NemotronService:
 
 
 
-    def generate_analysis(self, agent_id: str, context: str, user_prompt: Optional[str] = None) -> Dict[str, Any]:
+    def generate_analysis(self, agent_id: str, context: str, user_prompt: Optional[str] = None, is_held: Optional[bool] = None) -> Dict[str, Any]:
         """
         Executes an agent analysis query.
-        Uses NVIDIA NIM if configured, or falls back to realistic dynamic simulation.
+        Uses NVIDIA NIM if configured, strictly enforcing 100% Turkish output
+        and never recommending SAT for assets not held in the portfolio.
         """
         system_prompt = AGENT_SYSTEM_PROMPTS.get(agent_id, AGENT_SYSTEM_PROMPTS["volkan"])
         
-        prompt = user_prompt or f"Piyasa durumu ve veri: {context}. Ajan kimliğinle analizini yap, sinyalini ve portföy önerini ilet."
+        hold_rule = ""
+        if is_held is False:
+            hold_rule = (
+                "\n4. KRİTİK PORTFÖY KURALI: Bu enstrüman şu an portföyümüzde BULUNMUYOR. "
+                "Elimizde olmayan bir enstrüman için KESİNLİKLE 'SAT' sinyali veya satış önerisi üretme! "
+                "Yalnızca 'AL' veya 'BEKLE' sinyali kullan."
+            )
+        elif is_held is True:
+            hold_rule = (
+                "\n4. Bu enstrüman şu an portföyümüzde MEVCUTTUR; teknik/temel duruma göre 'AL', 'TUT' veya 'SAT' sinyali üretebilirsin."
+            )
+
+        prompt = user_prompt or f"Piyasa durumu ve veri: {context}. Ajan kimliğinle Türkçe analizini yap, sinyalini ve portföy önerini ilet."
+        prompt_tr = f"{prompt}\n\n(ZORUNLU: Yanıtının TAMAMI Türkçe olmalıdır. İngilizce kelime, açıklama veya düşünce süreci yazma.)"
 
         if self.is_configured():
             try:
@@ -174,72 +188,103 @@ class NemotronService:
                 system_instruction = (
                     f"{system_prompt}\n\n"
                     "ÖNEMLİ TALİMATLAR:\n"
-                    "1. Yanıtını doğrudan karakterin ağzından, akıcı, zengin ve kusursuz bir Türkçe ile ver.\n"
-                    "2. Asla İngilizce düşünce adımları veya 'Here's the thought process' gibi açıklamalar yazma.\n"
-                    "3. Yanıtını kesinlikle YARIDA KESME; başlattığın her maddeyi, cümleyi ve finansal analizi eksiksiz ve tam bir kapanışla sonlandır."
+                    "1. Yanıtının %100'ü akıcı, net ve profesyonel TÜRKÇE olmalıdır. Tek bir İngilizce cümle bile yazma.\n"
+                    "2. Asla İngilizce düşünce adımları, <think> bloğu veya 'Here's the thought process' gibi açıklamalar yazma.\n"
+                    "3. Yanıtını 4-6 cümlede öz ve eksiksiz tamamla; sonunda 'Sinyal: ...' şeklinde net karar belirt."
+                    f"{hold_rule}"
                 )
 
-                payload = {
-                    "model": self.model,
-                    "messages": [
-                        {"role": "system", "content": system_instruction},
-                        {"role": "user", "content": prompt}
-                    ],
-                    "max_tokens": 4096,
-                    "temperature": 0.4
-                }
-                resp = requests.post(
-                    f"{self.base_url}/chat/completions",
-                    headers=headers,
-                    json=payload,
-                    timeout=30
-                )
+                def _call_nim(disable_thinking: bool):
+                    payload = {
+                        "model": self.model,
+                        "messages": [
+                            {"role": "system", "content": system_instruction},
+                            {"role": "user", "content": prompt_tr}
+                        ],
+                        "max_tokens": 2048,
+                        "temperature": 0.35
+                    }
+                    if disable_thinking:
+                        payload["chat_template_kwargs"] = {"enable_thinking": False}
+                    return requests.post(
+                        f"{self.base_url}/chat/completions",
+                        headers=headers,
+                        json=payload,
+                        timeout=30
+                    )
+
+                resp = _call_nim(disable_thinking=True)
+                if resp.status_code != 200:
+                    resp = _call_nim(disable_thinking=False)
+
                 if resp.status_code == 200:
                     data = resp.json()
                     msg = data.get("choices", [{}])[0].get("message", {})
-                    raw_content = msg.get("content") or msg.get("reasoning_content") or "Analiz başarıyla tamamlandı."
-                    
-                    # Clean <think> tags or reasoning header if model output both
+                    # NEVER fall back to English reasoning_content directly!
+                    raw_content = (msg.get("content") or "").strip()
+
                     clean_text = raw_content
-                    if "<think>" in clean_text and "</think>" in clean_text:
-                        clean_text = clean_text.split("</think>")[-1].strip()
-                    
-                    # Strip any English meta thoughts
-                    for thought_marker in ["Here's a thinking process", "Here's the thought process", "Thinking Process:"]:
+                    for open_t, close_t in [("<think>", "</think>"), ("<thought>", "</thought>")]:
+                        if close_t in clean_text:
+                            clean_text = clean_text.split(close_t)[-1].strip()
+                        elif open_t in clean_text:
+                            clean_text = clean_text.split(open_t)[0].strip()
+
+                    # Strip any leaked English reasoning preamble
+                    for thought_marker in ["Here's a thinking process", "Here's the thought process", "Thinking Process:", "Let's analyze"]:
                         if thought_marker.lower() in clean_text.lower():
-                            # Find where the actual Turkish response begins
                             lines = clean_text.split("\n")
                             turkish_lines = []
                             capturing = False
                             for line in lines:
                                 l_str = line.strip()
-                                # Detect start of Turkish text
-                                if any(t_word in l_str.lower() for t_word in ["merhaba", "volkan", "selam", "güncel", "piyasa", "analiz", "bist", "nasdaq", "sektör", "şirket", "şuan", "şu an"]):
+                                if any(ch in l_str for ch in "ğüşöçıİĞÜŞÖÇ") or any(
+                                    t_word in l_str.lower()
+                                    for t_word in ["merhaba", "volkan", "güncel", "piyasa", "analiz", "sinyal", "portföy", "hisse", "destek", "direnç"]
+                                ):
                                     capturing = True
                                 if capturing:
                                     turkish_lines.append(line)
                             if turkish_lines:
                                 clean_text = "\n".join(turkish_lines).strip()
 
-                    final_text = clean_text.strip() or raw_content.strip()
-                    return {
-                        "mode": "live",
-                        "model": self.model,
-                        "agent_id": agent_id,
-                        "analysis": final_text,
-                        "confidence": random.randint(86, 98),
-                        "status": "success",
-                        "office_action": self._build_office_action(agent_id, final_text)
-                    }
+                    # Verify reply actually contains Turkish content (not empty / pure English)
+                    has_tr = bool(clean_text) and (
+                        any(ch in clean_text for ch in "ğüşöçıİĞÜŞÖÇ")
+                        or any(w in clean_text.lower() for w in ["sinyal", "piyasa", "analiz", "fiyat", "destek", "portföy", "bekle", "tut"])
+                    )
+                    if has_tr:
+                        upper_txt = clean_text.upper()
+                        act = "TUT"
+                        if "SİNYAL: AL" in upper_txt or "SINYAL: AL" in upper_txt or "GÜÇLÜ AL" in upper_txt:
+                            act = "AL"
+                        elif "SİNYAL: SAT" in upper_txt or "SINYAL: SAT" in upper_txt:
+                            act = "SAT" if is_held is not False else "BEKLE"
+                        elif "SİNYAL: BEKLE" in upper_txt or "SINYAL: BEKLE" in upper_txt:
+                            act = "BEKLE"
+                        if is_held is False and act == "SAT":
+                            act = "BEKLE"
 
-            except Exception as e:
-                # If network fails, log and fallback
+                        return {
+                            "mode": "live",
+                            "model": self.model,
+                            "agent_id": agent_id,
+                            "action": act,
+                            "analysis": clean_text.strip(),
+                            "confidence": random.randint(86, 98),
+                            "status": "success",
+                            "office_action": self._build_office_action(agent_id, clean_text.strip())
+                        }
+
+            except Exception:
                 pass
 
-        # Simulated fallback
+        # Simulated fallback (strictly Turkish and respecting is_held rule)
         market_key = "bist" if agent_id == "cengiz" else ("nasdaq" if agent_id == "asuman" else ("emtia" if agent_id == "demir" else "fon"))
         scenarios = SIMULATED_SCENARIOS.get(market_key, SIMULATED_SCENARIOS["bist"])
-        chosen = random.choice(scenarios)
+        chosen = dict(random.choice(scenarios))
+        if is_held is False and chosen.get("action") == "SAT":
+            chosen["action"] = "BEKLE"
 
         if agent_id == "volkan":
             analysis_text = f"Tüm masalardan gelen verileri değerlendirdim. BIST ve NASDAQ dengesini koruyoruz. " \

@@ -33,6 +33,39 @@ canvas.pixel-canvas {
   scrollbar-width: none;
 }
 
+/* Continuous Smooth Financial Ticker Tape (Kayan Hisse Senedi Bantları) */
+@keyframes kocfin-ticker-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.kocfin-ticker-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: kocfin-ticker-scroll 42s linear infinite;
+}
+
+.kocfin-ticker-track-slow {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: kocfin-ticker-scroll 48s linear infinite;
+}
+
+.kocfin-ticker-wrap:hover .kocfin-ticker-track,
+.kocfin-ticker-wrap:hover .kocfin-ticker-track-slow,
+.kocfin-ticker-wrap:active .kocfin-ticker-track,
+.kocfin-ticker-wrap:active .kocfin-ticker-track-slow,
+.kocfin-ticker-paused .kocfin-ticker-track,
+.kocfin-ticker-paused .kocfin-ticker-track-slow {
+  animation-play-state: paused;
+}
+
 /* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

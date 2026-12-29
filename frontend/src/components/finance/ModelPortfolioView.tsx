@@ -1,21 +1,45 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Bot, Eye, Lock, RefreshCw, RotateCcw, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, Bot, CheckCircle2, Eye, Info, Lock, RefreshCw, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react';
 import type { AgentId, PortfolioData } from '../../types';
 import type { PortfolioTx } from '../../data/kocfinCatalog';
+
+export interface AutonomousScanReport {
+  timestamp: string;
+  scannedCount: number;
+  mode: 'live' | 'algorithmic';
+  volkanSummary: string;
+  executedActions: Array<{
+    action: 'ALIM' | 'SATIM' | 'KORU';
+    symbol: string;
+    name: string;
+    market: string;
+    amountTL?: number;
+    score: number;
+    reason: string;
+  }>;
+  topOpportunities: Array<{
+    symbol: string;
+    market: string;
+    score: number;
+    signal: string;
+  }>;
+}
 
 interface ModelPortfolioViewProps {
   portfolio: PortfolioData | null;
   transactions: PortfolioTx[];
+  lastScanReport: AutonomousScanReport | null;
   onWatchAgents: (agentId?: AgentId) => void;
   onOpenStock: (symbol: string) => void;
   onOpenFund: (code: string) => void;
-  onTriggerAutonomousScan: () => void;
+  onTriggerAutonomousScan: () => Promise<AutonomousScanReport>;
   onResetPortfolio: (initialCapital?: number) => Promise<void>;
 }
 
 export const ModelPortfolioView: React.FC<ModelPortfolioViewProps> = ({
   portfolio,
   transactions,
+  lastScanReport,
   onWatchAgents,
   onOpenStock,
   onOpenFund,
@@ -25,6 +49,7 @@ export const ModelPortfolioView: React.FC<ModelPortfolioViewProps> = ({
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetCapitalInput, setResetCapitalInput] = useState('100000');
   const [resetting, setResetting] = useState(false);
+  const [scanning, setScanning] = useState(false);
 
   if (!portfolio) return null;
 
@@ -36,6 +61,16 @@ export const ModelPortfolioView: React.FC<ModelPortfolioViewProps> = ({
       setConfirmReset(false);
     } finally {
       setResetting(false);
+    }
+  };
+
+  const handleRunScan = async () => {
+    if (scanning) return;
+    setScanning(true);
+    try {
+      await onTriggerAutonomousScan();
+    } finally {
+      setScanning(false);
     }
   };
 
@@ -70,10 +105,12 @@ export const ModelPortfolioView: React.FC<ModelPortfolioViewProps> = ({
 
           <div className="flex flex-wrap gap-2">
             <button
-              onClick={onTriggerAutonomousScan}
-              className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center gap-1.5 transition"
+              onClick={handleRunScan}
+              disabled={scanning}
+              className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white font-bold text-xs flex items-center gap-1.5 transition shadow-lg shadow-sky-900/30"
             >
-              <RefreshCw size={14} /> Otonom Tarama Başlat
+              <RefreshCw size={14} className={scanning ? 'animate-spin' : ''} />
+              {scanning ? 'Ajanlar Piyasaları Tarıyor...' : 'Otonom Tarama Başlat'}
             </button>
             <button
               onClick={() => onWatchAgents('volkan')}
@@ -88,6 +125,14 @@ export const ModelPortfolioView: React.FC<ModelPortfolioViewProps> = ({
               <RotateCcw size={14} /> Portföyü Sıfırla
             </button>
           </div>
+        </div>
+
+        {/* Clear explanation of what Otonom Tarama does */}
+        <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 text-[11px] text-slate-300 flex items-start gap-2">
+          <Info size={14} className="text-sky-400 shrink-0 mt-0.5" />
+          <span>
+            <strong className="text-sky-300">Otonom Tarama Ne İşe Yarar?</strong> BIST, NASDAQ, Emtia ve TEFAS piyasalarını teknik indikatör skorlarıyla tarar; GTL nakit kalkanında boşta sermaye varsa en güçlü <strong>AL</strong> fırsatlarını portföye ekler, yalnızca <strong>portföyünüzde bulunan</strong> zayıflayan varlıklar için satış/dengeleme önerir ve Volkan'ın Türkçe makro raporunu oluşturur.
+          </span>
         </div>
 
         {confirmReset && (
@@ -127,6 +172,87 @@ export const ModelPortfolioView: React.FC<ModelPortfolioViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Live Autonomous Scan Result Report */}
+      {lastScanReport && (
+        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border-2 border-sky-500/40 shadow-sm space-y-3.5">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles size={17} className="text-sky-500" />
+              <h3 className="font-bold text-sm text-slate-900 dark:text-white">
+                Son Otonom Tarama Raporu ({lastScanReport.scannedCount} Enstrüman Tarandı)
+              </h3>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] font-mono">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 font-bold">
+                {lastScanReport.mode === 'live' ? 'NVIDIA NIM Canlı' : 'KocFin Algoritmik Tarama'}
+              </span>
+              <span className="text-slate-400">{lastScanReport.timestamp}</span>
+            </div>
+          </div>
+
+          <p className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-slate-800 dark:text-slate-100 leading-relaxed whitespace-pre-line">
+            <strong className="text-sky-600 dark:text-sky-400">Volkan'ın Makro Özeti: </strong>
+            {lastScanReport.volkanSummary}
+          </p>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold uppercase text-slate-500">Uygulanan Portföy Aksiyonları</div>
+              {lastScanReport.executedActions.map((act, idx) => (
+                <div key={idx} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-2 text-xs">
+                  <div className="flex items-start gap-2">
+                    <span className={`px-2 py-0.5 rounded font-mono font-bold text-[10px] shrink-0 ${
+                      act.action === 'ALIM'
+                        ? 'bg-emerald-500/15 text-emerald-500'
+                        : act.action === 'SATIM'
+                        ? 'bg-rose-500/15 text-rose-500'
+                        : 'bg-sky-500/15 text-sky-400'
+                    }`}>
+                      {act.action}
+                    </span>
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {act.symbol} <span className="font-normal text-slate-400">({act.market} • Skor {act.score})</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">{act.reason}</p>
+                    </div>
+                  </div>
+                  {act.amountTL && (
+                    <span className="font-mono font-bold text-slate-900 dark:text-white shrink-0">
+                      ₺{act.amountTL.toLocaleString('tr-TR')}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold uppercase text-slate-500">En Yüksek Skorlu Fırsatlar</div>
+              <div className="grid grid-cols-2 gap-2">
+                {lastScanReport.topOpportunities.map(op => (
+                  <button
+                    key={op.symbol}
+                    onClick={() => onOpenStock(op.symbol)}
+                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-emerald-500/50 text-left transition flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="font-bold text-xs text-sky-600 dark:text-sky-400">{op.symbol}</div>
+                      <div className="text-[10px] text-slate-400">{op.market}</div>
+                    </div>
+                    <div className="text-right font-mono">
+                      <div className="text-xs font-extrabold text-emerald-500">{op.score}/100</div>
+                      <div className="text-[9px] text-emerald-400 flex items-center justify-end gap-0.5">
+                        <CheckCircle2 size={9} /> {op.signal}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Allocation Bars */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

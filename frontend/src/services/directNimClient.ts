@@ -32,65 +32,109 @@ const AGENT_PROMPTS: Record<string, string> = {
 
 function cleanModelReply(raw: string): string {
   let text = raw || '';
-  if (text.includes('<think>') && text.includes('</think>')) {
-    text = text.split('</think>').pop()?.trim() || text;
+  for (const [openTag, closeTag] of [
+    ['<think>', '</think>'],
+    ['<thought>', '</thought>'],
+  ]) {
+    if (text.includes(closeTag)) {
+      text = text.split(closeTag).pop()?.trim() || '';
+    } else if (text.includes(openTag)) {
+      text = text.split(openTag)[0].trim();
+    }
   }
+
+  // Strip leaked English reasoning markers if present
+  const markers = ["here's a thinking process", "here's the thought process", 'thinking process:', "let's analyze"];
+  const lower = text.toLowerCase();
+  if (markers.some(m => lower.includes(m))) {
+    const lines = text.split('\n');
+    const trLines: string[] = [];
+    let started = false;
+    for (const line of lines) {
+      const l = line.trim();
+      if (/[ğüşöçıİĞÜŞÖÇ]/.test(l) || /(sinyal|analiz|piyasa|destek|direnç|portföy|merhaba|hisse|fon)/i.test(l)) {
+        started = true;
+      }
+      if (started) trLines.push(line);
+    }
+    if (trLines.length > 0) text = trLines.join('\n').trim();
+  }
+
   return text.trim();
+}
+
+function looksTurkish(text: string): boolean {
+  if (!text || text.length < 10) return false;
+  return /[ğüşöçıİĞÜŞÖÇ]/.test(text) || /(sinyal|piyasa|analiz|fiyat|destek|direnç|portföy|bekle|tut|alım|satım)/i.test(text);
 }
 
 async function postNimCompletions(
   apiKey: string,
   model: string,
   messages: Array<{ role: string; content: string }>,
-  maxTokens = 700,
-  temperature = 0.4
+  maxTokens = 2048,
+  temperature = 0.35,
+  disableThinking = true
 ): Promise<{ ok: boolean; status: number; data: any; errorText?: string }> {
   const url = `${NVIDIA_NIM_BASE_URL}/chat/completions`;
   const headers = {
     Authorization: `Bearer ${apiKey}`,
     'Content-Type': 'application/json',
   };
-  const body = {
+  const body: Record<string, any> = {
     model: model || DEFAULT_NIM_MODEL,
     messages,
     max_tokens: maxTokens,
     temperature,
   };
+  if (disableThinking) {
+    body.chat_template_kwargs = { enable_thinking: false };
+  }
 
-  if (isNativeAndroid()) {
-    const resp = await CapacitorHttp.post({
-      url,
+  const doPost = async (payload: Record<string, any>) => {
+    if (isNativeAndroid()) {
+      const resp = await CapacitorHttp.post({
+        url,
+        headers,
+        data: payload,
+        connectTimeout: 20000,
+        readTimeout: 35000,
+      });
+      return {
+        ok: resp.status >= 200 && resp.status < 300,
+        status: resp.status,
+        data: resp.data,
+        errorText: typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data || {}),
+      };
+    }
+
+    const resp = await fetch(url, {
+      method: 'POST',
       headers,
-      data: body,
-      connectTimeout: 20000,
-      readTimeout: 35000,
+      body: JSON.stringify(payload),
     });
+    const text = await resp.text();
+    let parsed: any = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
     return {
-      ok: resp.status >= 200 && resp.status < 300,
+      ok: resp.ok,
       status: resp.status,
-      data: resp.data,
-      errorText: typeof resp.data === 'string' ? resp.data : JSON.stringify(resp.data || {}),
+      data: parsed,
+      errorText: text,
     };
-  }
-
-  const resp = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  });
-  const text = await resp.text();
-  let parsed: any = null;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    parsed = text;
-  }
-  return {
-    ok: resp.ok,
-    status: resp.status,
-    data: parsed,
-    errorText: text,
   };
+
+  const first = await doPost(body);
+  if (!first.ok && disableThinking) {
+    const fallbackBody = { ...body };
+    delete fallbackBody.chat_template_kwargs;
+    return doPost(fallbackBody);
+  }
+  return first;
 }
 
 export function hasLocalNimKey(): boolean {
@@ -116,14 +160,19 @@ export async function testDirectNimConnection(
     const res = await postNimCompletions(
       apiKey,
       model,
-      [{ role: 'user', content: 'Kısa bağlantı testi: Merhaba, Türkçe tek cümle ile yanıt ver.' }],
-      48,
-      0.2
+      [
+        { role: 'system', content: 'Yalnızca Türkçe tek cümle ile yanıt ver. İngilizce yazma.' },
+        { role: 'user', content: 'Kısa bağlantı testi: Merhaba, Türkçe tek cümle ile yanıt ver.' },
+      ],
+      256,
+      0.2,
+      true
     );
 
     if (res.ok) {
       const msg = res.data?.choices?.[0]?.message || {};
-      const sample = cleanModelReply(msg.content || msg.reasoning_content || 'Bağlantı başarılı!');
+      const cleaned = cleanModelReply(msg.content || '');
+      const sample = looksTurkish(cleaned) ? cleaned : 'Bağlantı başarılı! KocFin AI modeli Türkçe analiz için hazır.';
       return {
         success: true,
         message: 'Doğrudan NVIDIA NIM modeline başarıyla bağlanıldı!',
@@ -151,10 +200,11 @@ export async function testDirectNimConnection(
 export async function generateDirectNimAnalysis(
   agentId: AgentId,
   symbol?: string,
-  customPrompt?: string
+  customPrompt?: string,
+  isHeld?: boolean
 ): Promise<{
   analysis: string;
-  action?: 'AL' | 'SAT' | 'TUT';
+  action?: 'AL' | 'SAT' | 'TUT' | 'BEKLE';
   confidence: number;
   mode: 'live';
   model: string;
@@ -164,12 +214,22 @@ export async function generateDirectNimAnalysis(
   if (apiKey.length < 8) return null;
 
   const model = getLocalNimModel();
+  const holdRule =
+    isHeld === false
+      ? "\n- KRİTİK KURAL: Bu enstrüman şu an portföyümüzde BULUNMUYOR. Elimizde olmayan enstrüman için KESİNLİKLE 'SAT' sinyali veya satış önerisi üretme! Yalnızca 'Sinyal: AL' veya 'Sinyal: BEKLE' yaz."
+      : isHeld === true
+      ? "\n- Bu enstrüman portföyümüzde MEVCUTTUR; teknik/temel duruma göre 'Sinyal: AL', 'Sinyal: TUT' veya 'Sinyal: SAT' yazabilirsin."
+      : "\n- Sonunda net sinyal belirt: 'Sinyal: AL', 'Sinyal: BEKLE' veya 'Sinyal: TUT'.";
+
   const sys =
     (AGENT_PROMPTS[agentId] || AGENT_PROMPTS.volkan) +
-    '\n\nYanıtını yalnızca Türkçe, net ve kısa (3-5 cümle) ver. Sonunda tek kelime sinyal belirt: Sinyal: AL, SAT veya TUT.';
+    '\n\nZORUNLU KURALLAR:\n- Yanıtının %100\'ü akıcı TÜRKÇE olmalıdır. Tek bir İngilizce cümle veya düşünce süreci yazma.\n- 3-5 cümlede net, somut teknik ve temel yorum yap.' +
+    holdRule;
+
   const userMsg =
-    customPrompt ||
-    `${symbol ? `Sembol: ${symbol}. ` : ''}Güncel piyasa değerlendirmeni, risk yorumunu ve AL/SAT/TUT sinyalini paylaş.`;
+    (customPrompt ||
+      `${symbol ? `Sembol: ${symbol}. ` : ''}Güncel piyasa değerlendirmeni, risk yorumunu ve sinyalini paylaş.`) +
+    '\n\n(ÖNEMLİ: Yanıtının TAMAMI Türkçe olmalıdır, İngilizce yazma.)';
 
   const res = await postNimCompletions(
     apiKey,
@@ -178,21 +238,31 @@ export async function generateDirectNimAnalysis(
       { role: 'system', content: sys },
       { role: 'user', content: userMsg },
     ],
-    600,
-    0.4
+    2048,
+    0.35,
+    true
   );
 
   if (!res.ok) return null;
 
   const msg = res.data?.choices?.[0]?.message || {};
-  const analysis = cleanModelReply(msg.content || msg.reasoning_content || 'Analiz tamamlandı.');
+  // NEVER fall back to English reasoning_content!
+  const analysis = cleanModelReply(msg.content || '');
+  if (!looksTurkish(analysis)) {
+    return null;
+  }
+
   const upper = analysis.toUpperCase();
-  const detectedAction: 'AL' | 'SAT' | 'TUT' =
-    upper.includes('SİNYAL: SAT') || upper.includes('SINYAL: SAT') || /\bSAT\b/.test(upper.slice(-45))
-      ? 'SAT'
-      : upper.includes('SİNYAL: AL') || upper.includes('SINYAL: AL') || /\bAL\b/.test(upper.slice(-45))
-      ? 'AL'
-      : 'TUT';
+  let detectedAction: 'AL' | 'SAT' | 'TUT' | 'BEKLE' = 'TUT';
+  if (upper.includes('SİNYAL: SAT') || upper.includes('SINYAL: SAT') || /\bSAT\b/.test(upper.slice(-45))) {
+    detectedAction = isHeld === false ? 'BEKLE' : 'SAT';
+  } else if (upper.includes('SİNYAL: BEKLE') || upper.includes('SINYAL: BEKLE') || /\bBEKLE\b/.test(upper.slice(-45))) {
+    detectedAction = 'BEKLE';
+  } else if (upper.includes('SİNYAL: AL') || upper.includes('SINYAL: AL') || /\bAL\b/.test(upper.slice(-45))) {
+    detectedAction = 'AL';
+  } else {
+    detectedAction = isHeld === false ? 'BEKLE' : 'TUT';
+  }
 
   const office_action: OfficeAction =
     agentId === 'volkan'
@@ -219,20 +289,22 @@ export async function chatDirectNim(agentId: AgentId, userMessage: string, conte
   const sys =
     (AGENT_PROMPTS[agentId] || AGENT_PROMPTS.volkan) +
     (context ? `\nGüncel Bağlam: ${context}` : '') +
-    '\nDoğrudan karakterin ağzından kısa, net ve Türkçe yanıt ver.';
+    '\nDoğrudan karakterin ağzından kısa, net ve %100 TÜRKÇE yanıt ver. Asla İngilizce yazma.';
 
   const res = await postNimCompletions(
     apiKey,
     model,
     [
       { role: 'system', content: sys },
-      { role: 'user', content: userMessage },
+      { role: 'user', content: `${userMessage}\n(Yalnızca Türkçe yanıt ver.)` },
     ],
-    500,
-    0.45
+    1500,
+    0.4,
+    true
   );
 
   if (!res.ok) return null;
   const msg = res.data?.choices?.[0]?.message || {};
-  return cleanModelReply(msg.content || msg.reasoning_content || '');
+  const reply = cleanModelReply(msg.content || '');
+  return looksTurkish(reply) ? reply : null;
 }
