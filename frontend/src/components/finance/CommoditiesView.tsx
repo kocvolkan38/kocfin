@@ -1,7 +1,8 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Bot, Eye, Sparkles, TrendingDown, TrendingUp } from 'lucide-react';
 import type { AgentId, MarketPriceItem } from '../../types';
 import { buildHistoricalCandles, COMMODITIES_CATALOG, computeTechnicalSummary, type CandleBar } from '../../data/kocfinCatalog';
+import { fetchLiveCandles, getCachedCandles } from '../../services/liveMarketService';
 import { LightweightChartBox } from './LightweightChartBox';
 
 interface CommoditiesViewProps {
@@ -25,16 +26,33 @@ export const CommoditiesView: React.FC<CommoditiesViewProps> = ({
 }) => {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiReport, setAiReport] = useState<string | null>(null);
-  const [liveCandles, setLiveCandles] = useState<CandleBar[] | null>(null);
+  const [liveCandles, setLiveCandles] = useState<CandleBar[] | null>(() =>
+    selectedId ? getCachedCandles(selectedId, '3M') : null
+  );
 
   const selected = selectedId ? COMMODITIES_CATALOG.find(c => c.id === selectedId) || COMMODITIES_CATALOG[0] : null;
   const liveSelected = selected ? prices[selected.id] : undefined;
   const currentPrice = selected ? (liveSelected?.price ?? selected.price) : 0;
   const isHeld = selected ? heldSymbols.has(selected.id.toUpperCase()) : false;
 
-  const handleCandlesLoaded = useCallback((bars: CandleBar[]) => {
-    setLiveCandles(bars);
-  }, []);
+  // Always compute canonical KocFin score from live 3M Yahoo OHLC candles (identical to Autonomous Scan!)
+  useEffect(() => {
+    if (!selected) {
+      setLiveCandles(null);
+      return;
+    }
+    let cancelled = false;
+    const cached = getCachedCandles(selected.id, '3M');
+    setLiveCandles(cached);
+    fetchLiveCandles(selected.id, '3M')
+      .then((bars) => {
+        if (!cancelled && bars && bars.length >= 15) setLiveCandles(bars);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selected]);
 
   const tech = useMemo(() => {
     if (!selected) return null;
@@ -85,7 +103,6 @@ export const CommoditiesView: React.FC<CommoditiesViewProps> = ({
             currentPrice={currentPrice}
             isDarkTheme={isDarkTheme}
             height={290}
-            onCandlesLoaded={handleCandlesLoaded}
           />
         </div>
 

@@ -47,6 +47,19 @@ const LOCAL_TO_YAHOO: Record<string, string> = Object.fromEntries(
 const candleCache = new Map<string, { ts: number; bars: CandleBar[] }>();
 const CANDLE_TTL_MS = 180_000;
 
+export function getCachedCandles(
+  symbol: string,
+  rangeId: '1M' | '3M' | '6M' | '1Y' = '3M'
+): CandleBar[] | null {
+  const upper = symbol.trim().toUpperCase();
+  const yahooRange = rangeId === '1M' ? '1mo' : rangeId === '3M' ? '3mo' : rangeId === '6M' ? '6mo' : '1y';
+  const cached = candleCache.get(`${upper}:${yahooRange}`);
+  if (cached && cached.bars.length >= 5) {
+    return cached.bars;
+  }
+  return null;
+}
+
 async function fetchJsonWithTimeout(url: string, timeoutMs = 8000): Promise<any | null> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);

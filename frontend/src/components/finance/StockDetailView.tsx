@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -20,6 +20,7 @@ import {
   STOCK_CATALOG,
   type CandleBar,
 } from '../../data/kocfinCatalog';
+import { fetchLiveCandles, getCachedCandles } from '../../services/liveMarketService';
 import { LightweightChartBox } from './LightweightChartBox';
 
 interface StockDetailViewProps {
@@ -47,7 +48,7 @@ export const StockDetailView: React.FC<StockDetailViewProps> = ({
 }) => {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiReport, setAiReport] = useState<{ analysis: string; confidence?: number; mode?: string } | null>(null);
-  const [liveCandles, setLiveCandles] = useState<CandleBar[] | null>(null);
+  const [liveCandles, setLiveCandles] = useState<CandleBar[] | null>(() => getCachedCandles(symbol, '3M'));
 
   const profile = STOCK_CATALOG.find(s => s.symbol === symbol) || STOCK_CATALOG[0];
   const live = prices[profile.symbol];
@@ -57,9 +58,19 @@ export const StockDetailView: React.FC<StockDetailViewProps> = ({
   const expertAgentId: AgentId = profile.market === 'BIST' ? 'cengiz' : 'asuman';
   const expertName = profile.market === 'BIST' ? 'Cengiz (BIST Uzmanı)' : 'Asuman (NASDAQ Uzmanı)';
 
-  const handleCandlesLoaded = useCallback((bars: CandleBar[]) => {
-    setLiveCandles(bars);
-  }, []);
+  // Always compute canonical KocFin score from live 3M Yahoo OHLC candles (identical to Autonomous Scan!)
+  useEffect(() => {
+    let cancelled = false;
+    setLiveCandles(getCachedCandles(profile.symbol, '3M'));
+    fetchLiveCandles(profile.symbol, '3M')
+      .then((bars) => {
+        if (!cancelled && bars && bars.length >= 15) setLiveCandles(bars);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [profile.symbol]);
 
   const tech = useMemo(() => {
     const candles = liveCandles && liveCandles.length >= 15 ? liveCandles : buildHistoricalCandles(profile.symbol, currentPrice, 90);
@@ -173,7 +184,6 @@ export const StockDetailView: React.FC<StockDetailViewProps> = ({
           currentPrice={currentPrice}
           isDarkTheme={isDarkTheme}
           height={310}
-          onCandlesLoaded={handleCandlesLoaded}
         />
       </div>
 

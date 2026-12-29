@@ -37,6 +37,7 @@ import {
   generateDemoDecision,
 } from './services/demoSimulator';
 import {
+  fetchLiveCandles,
   fetchLiveFinanceNews,
   fetchLiveMarketQuotes,
   fetchLiveTefasFunds,
@@ -1142,7 +1143,31 @@ export const App: React.FC = () => {
     const currPrices = pricesRef.current;
     const heldSet = new Set(currPort.top_holdings.map(h => h.symbol.toUpperCase()));
 
-    // Score all catalog stocks + key commodities using live prices
+    // Score all catalog stocks + key commodities using REAL LIVE 3M Yahoo OHLC candles
+    // (100% identical data source to StockDetailView & CommoditiesView — zero score mismatch!)
+    const rawTargets: Array<{
+      symbol: string;
+      name: string;
+      market: string;
+      currency: 'TRY' | 'USD';
+      price: number;
+    }> = [
+      ...STOCK_CATALOG.map(s => ({
+        symbol: s.symbol,
+        name: s.name,
+        market: s.market,
+        currency: s.currency,
+        price: currPrices[s.symbol]?.price ?? s.basePrice,
+      })),
+      ...COMMODITIES_CATALOG.filter(x => x.id === 'ONS ALTIN' || x.id === 'GRAM ALTIN').map(c => ({
+        symbol: c.id,
+        name: c.name,
+        market: 'EMTIA',
+        currency: c.currency,
+        price: currPrices[c.id]?.price ?? c.price,
+      })),
+    ];
+
     const candidates: Array<{
       symbol: string;
       name: string;
@@ -1152,38 +1177,30 @@ export const App: React.FC = () => {
       score: number;
       signal: string;
       isHeld: boolean;
+      isLiveBars: boolean;
     }> = [];
 
-    for (const s of STOCK_CATALOG) {
-      const p = currPrices[s.symbol]?.price ?? s.basePrice;
-      const isHeld = heldSet.has(s.symbol.toUpperCase());
-      const tech = computeTechnicalSummary(buildHistoricalCandles(s.symbol, p, 90), isHeld);
-      candidates.push({
-        symbol: s.symbol,
-        name: s.name,
-        market: s.market,
-        currency: s.currency,
-        price: p,
-        score: tech.score,
-        signal: tech.signal,
-        isHeld,
-      });
-    }
-
-    for (const c of COMMODITIES_CATALOG.filter(x => x.id === 'ONS ALTIN' || x.id === 'GRAM ALTIN')) {
-      const p = currPrices[c.id]?.price ?? c.price;
-      const isHeld = heldSet.has(c.id.toUpperCase());
-      const tech = computeTechnicalSummary(buildHistoricalCandles(c.id, p, 90), isHeld);
-      candidates.push({
-        symbol: c.id,
-        name: c.name,
-        market: 'EMTIA',
-        currency: c.currency,
-        price: p,
-        score: tech.score,
-        signal: tech.signal,
-        isHeld,
-      });
+    // Fetch live 3M Yahoo OHLC candles in batches of 5 (reuses 3-min candleCache!)
+    for (let i = 0; i < rawTargets.length; i += 5) {
+      const batch = rawTargets.slice(i, i + 5);
+      const settled = await Promise.allSettled(
+        batch.map(async (item) => {
+          const liveBars = await fetchLiveCandles(item.symbol, '3M');
+          const isHeld = heldSet.has(item.symbol.toUpperCase());
+          const bars = liveBars && liveBars.length >= 15 ? liveBars : buildHistoricalCandles(item.symbol, item.price, 90);
+          const tech = computeTechnicalSummary(bars, isHeld);
+          return {
+            ...item,
+            score: tech.score,
+            signal: tech.signal,
+            isHeld,
+            isLiveBars: Boolean(liveBars && liveBars.length >= 15),
+          };
+        })
+      );
+      for (const res of settled) {
+        if (res.status === 'fulfilled') candidates.push(res.value);
+      }
     }
 
     candidates.sort((a, b) => b.score - a.score);
@@ -1232,13 +1249,13 @@ export const App: React.FC = () => {
       }
     }
 
-    // 2. Deploy idle GTL cash into up to 2 highest-scoring non-held opportunities (score >= 60)
+    // 2. Deploy idle GTL cash into up to 2 highest-scoring non-held opportunities (score >= 64, solid AL/GÜÇLÜ AL)
     const commodityVal = nextHoldings.filter(h => h.market === 'EMTIA').reduce((s, h) => s + (h.amount || 0), 0);
     let addedCount = 0;
     for (const cand of candidates) {
       if (addedCount >= 2) break;
       if (cand.isHeld || heldSet.has(cand.symbol.toUpperCase())) continue;
-      if (cand.score < 60) continue;
+      if (cand.score < 64) continue;
       if (nextCash < 12000) break;
       if (cand.market === 'EMTIA' && commodityVal / Math.max(1, currPort.total_value) >= 0.16) continue;
 

@@ -49,7 +49,7 @@ import {
   type PortfolioTx,
 } from '../../data/kocfinCatalog';
 import type { AppNotificationItem, NotificationRoute } from '../../services/notifications';
-import type { LiveTefasFundQuote } from '../../services/liveMarketService';
+import { fetchLiveCandles, getCachedCandles, type LiveTefasFundQuote } from '../../services/liveMarketService';
 import { MarketTicker } from './MarketTicker';
 import { SettingsPanel } from './SettingsPanel';
 import { StockDetailView } from './StockDetailView';
@@ -155,6 +155,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
   const [selectedFundCode, setSelectedFundCode] = useState<string | null>(null);
   const [selectedCommodityId, setSelectedCommodityId] = useState<string | null>(null);
   const [selectedNews, setSelectedNews] = useState<FinbertNewsItem | null>(null);
+  const [candleCacheRev, setCandleCacheRev] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [newsHeadline, setNewsHeadline] = useState('');
@@ -232,7 +233,31 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
     [portfolio]
   );
 
+  // Preload canonical live 3M Yahoo OHLC candles when viewing BIST / NASDAQ / Watchlist tables
+  // so table scores match StockDetailView & Autonomous Scan 1-to-1!
+  useEffect(() => {
+    if (route !== 'bist' && route !== 'nasdaq' && route !== 'watchlist') return;
+    let cancelled = false;
+    const targets =
+      route === 'bist'
+        ? STOCK_CATALOG.filter(s => s.market === 'BIST').map(s => s.symbol)
+        : route === 'nasdaq'
+        ? STOCK_CATALOG.filter(s => s.market === 'NASDAQ').map(s => s.symbol)
+        : watchlist;
+
+    const missing = targets.filter(sym => !getCachedCandles(sym, '3M'));
+    if (missing.length === 0) return;
+
+    Promise.allSettled(missing.map(sym => fetchLiveCandles(sym, '3M'))).then(() => {
+      if (!cancelled) setCandleCacheRev(r => r + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [route, watchlist]);
+
   const marketStocks = useMemo(() => {
+    void candleCacheRev;
     const base =
       route === 'bist'
         ? STOCK_CATALOG.filter(s => s.market === 'BIST')
@@ -250,10 +275,11 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
         const price = live?.price ?? s.basePrice;
         const changePct = live?.change_pct ?? s.changePct;
         const isHeld = heldSymbols.has(s.symbol.toUpperCase());
-        const tech = computeTechnicalSummary(buildHistoricalCandles(s.symbol, price, 60), isHeld);
+        const bars = getCachedCandles(s.symbol, '3M') || buildHistoricalCandles(s.symbol, price, 90);
+        const tech = computeTechnicalSummary(bars, isHeld);
         return { ...s, price, changePct, tech, isHeld };
       });
-  }, [route, searchQuery, prices, watchlist, heldSymbols]);
+  }, [route, searchQuery, prices, watchlist, heldSymbols, candleCacheRev]);
 
   const activeAgentCount = agents.filter(a => a.shiftStatus !== 'OUT_OF_OFFICE').length;
 
