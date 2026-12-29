@@ -19,7 +19,7 @@ const RANGES = [
   { id: '1Y', label: '1 Yıl', days: 320 },
 ];
 
-const TEFAS_SET = new Set(['GTL', 'PPZ', 'TI1', 'TI3', 'MAC']);
+const TEFAS_SET = new Set(['GTL', 'PPZ', 'TI1', 'TTE', 'AFT', 'IIH', 'TI3', 'MAC']);
 
 export const LightweightChartBox: React.FC<LightweightChartBoxProps> = ({
   symbol,

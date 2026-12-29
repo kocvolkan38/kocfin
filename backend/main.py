@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 
 from nemotron import NemotronService, DEFAULT_MODEL
 from finbert_service import finbert_service
-from market_service import analyze_instrument, fetch_live_tefas_funds, fetch_ohlc_candles, fetch_rss_news, fetch_tefas_fund_candles, calculate_composite_score, yahoo_client
+from market_service import analyze_instrument, fetch_live_tefas_funds, fetch_ohlc_candles, fetch_rss_news, fetch_single_tefas_fund, fetch_tefas_fund_candles, calculate_composite_score, yahoo_client
 
 load_dotenv()
 
@@ -508,22 +508,34 @@ def get_prices():
 
 @app.get("/api/funds")
 def get_tefas_funds():
-    """Returns real live TEFAS fund NAV prices, daily %, AUM, investors, and 1m/3m/1y returns."""
+    """Returns real live TEFAS fund NAV prices, daily %, and 1m/3m/1y returns."""
     funds = fetch_live_tefas_funds()
     return {"source": "tefas" if funds else "fallback", "funds": funds}
+
+@app.get("/api/funds/{code}")
+def get_single_tefas_fund(code: str):
+    """On-demand live official TEFAS lookup for ANY 3-letter fund code (e.g. YAY, KPC, TTE, GTL)."""
+    item = fetch_single_tefas_fund(code)
+    if not item:
+        return JSONResponse(status_code=404, content={"error": f"TEFAS fonu bulunamadı: {code.upper()}"})
+    return {"source": "tefas", "fund": item}
 
 @app.get("/api/candles/{symbol}")
 def get_candles(symbol: str, range: str = "3mo"):
     """Returns real daily OHLC candles from Yahoo Finance or official TEFAS API for Lightweight Charts."""
     upper = symbol.strip().upper()
-    if upper in ("GTL", "PPZ", "TI1", "TI3", "MAC"):
+    is_tefas_code = upper in ("GTL", "PPZ", "TI1", "TTE", "AFT", "IIH", "TI3", "MAC") or (
+        len(upper) == 3 and upper.isalnum() and upper not in ("AMD", "WTI")
+    )
+    if is_tefas_code:
         candles = fetch_tefas_fund_candles(upper, range_str=range)
-        return {
-            "symbol": upper,
-            "range": range,
-            "source": "tefas" if candles else "none",
-            "candles": candles,
-        }
+        if candles:
+            return {
+                "symbol": upper,
+                "range": range,
+                "source": "tefas",
+                "candles": candles,
+            }
     candles = fetch_ohlc_candles(upper, range_str=range)
     return {
         "symbol": upper,
@@ -717,6 +729,11 @@ def get_portfolio_beta():
 
 @app.get("/api/news/feed")
 def get_news_feed():
+    # Ensure live RSS news (with full summaries & source links) are fetched into the feed
+    try:
+        fetch_rss_news(finbert_service, limit=20)
+    except Exception:
+        pass
     return {"feed": finbert_service.news_feed}
 
 @app.post("/api/news/dispatch")

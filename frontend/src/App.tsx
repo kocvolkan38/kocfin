@@ -36,7 +36,13 @@ import {
   generateDemoAnalysis,
   generateDemoDecision,
 } from './services/demoSimulator';
-import { fetchLiveMarketQuotes, fetchLiveTefasFunds, type LiveTefasFundQuote } from './services/liveMarketService';
+import {
+  fetchLiveFinanceNews,
+  fetchLiveMarketQuotes,
+  fetchLiveTefasFunds,
+  fetchSingleTefasFund,
+  type LiveTefasFundQuote,
+} from './services/liveMarketService';
 import {
   buildHistoricalCandles,
   COMMODITIES_CATALOG,
@@ -342,6 +348,24 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const handleLookupTefasFund = useCallback(async (code: string): Promise<LiveTefasFundQuote | null> => {
+    const found = await fetchSingleTefasFund(code);
+    if (found) {
+      setLiveFunds(prev => ({ ...prev, [found.code]: found }));
+    }
+    return found;
+  }, []);
+
+  const syncLiveNewsNow = useCallback(async () => {
+    try {
+      const liveItems = await fetchLiveFinanceNews();
+      if (liveItems && liveItems.length > 0) {
+        setNewsFeed(liveItems);
+      }
+    } catch {
+      // keep existing news
+    }
+  }, []);
   // Track signal flips (e.g., AL -> SAT or TUT -> AL) -> emit notification!
   // CRITICAL RULE: NEVER emit a SAT signal for an instrument NOT held in the portfolio!
   const checkAndNotifySignalFlip = useCallback((symbol: string, nextSignal?: string, agentName = 'Analist') => {
@@ -545,16 +569,17 @@ export const App: React.FC = () => {
       engineRef.current?.setPortfolioData(initPortfolio);
       syncAgentsFromEngine();
 
-      // Immediately fetch real live Yahoo Finance quotes + live TEFAS funds + refresh every 45s
+      // Immediately fetch real live Yahoo Finance quotes + live TEFAS funds + live RSS news
       syncLiveQuotesNow(false);
       syncLiveFundsNow();
+      syncLiveNewsNow();
       livePriceInterval = window.setInterval(() => {
         syncLiveQuotesNow(false);
       }, 45000);
 
       setNewsFeed(
-        DEMO_NEWS_POOL.slice(0, 4).map(n =>
-          createDemoFinbertItem(n.headline, n.market, n.target, n.sentiment, n.score, n.headlineEn)
+        DEMO_NEWS_POOL.slice(0, 6).map(n =>
+          createDemoFinbertItem(n.headline, n.market, n.target, n.sentiment, n.score, n.headlineEn, n.summary, n.source, n.link)
         )
       );
 
@@ -580,7 +605,7 @@ export const App: React.FC = () => {
         if (roll < 0.28 && activeIds.includes('mujde')) {
           const item = DEMO_NEWS_POOL[Math.floor(Math.random() * DEMO_NEWS_POOL.length)];
           const target = activeIds.includes(item.target) ? item.target : activeIds[0];
-          const fb = createDemoFinbertItem(item.headline, item.market, target, item.sentiment, item.score, item.headlineEn);
+          const fb = createDemoFinbertItem(item.headline, item.market, target, item.sentiment, item.score, item.headlineEn, item.summary, item.source, item.link);
           setNewsFeed(prev => [fb, ...prev.slice(0, 39)]);
           engine.triggerNewsDelivery(target, item.headline);
           emitAppNotification(
@@ -875,7 +900,7 @@ export const App: React.FC = () => {
       if (demoEventInterval !== null) window.clearInterval(demoEventInterval);
       if (livePriceInterval !== null) window.clearInterval(livePriceInterval);
     };
-  }, [applyPortfolioWithNotifications, checkAndNotifySignalFlip, executeOfficeAction, syncAgentsFromEngine, syncLiveFundsNow, syncLiveQuotesNow]);
+  }, [applyPortfolioWithNotifications, checkAndNotifySignalFlip, executeOfficeAction, syncAgentsFromEngine, syncLiveFundsNow, syncLiveNewsNow, syncLiveQuotesNow]);
 
   // --- Shared Handlers ---
 
@@ -1469,6 +1494,8 @@ export const App: React.FC = () => {
           onConsumePendingRoute={() => setPendingRoute(null)}
           onRefreshPrices={() => syncLiveQuotesNow(!isDemoMode && !isNativeAndroid())}
           onRefreshFunds={syncLiveFundsNow}
+          onLookupFund={handleLookupTefasFund}
+          onRefreshNews={syncLiveNewsNow}
           onResetPortfolio={handleResetPortfolio}
           onWatchAgents={handleWatchAgents}
           onRunAnalysis={handleRunAgentAnalysis}

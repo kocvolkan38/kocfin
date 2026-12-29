@@ -173,17 +173,80 @@ export function createInitialDemoLogs(): ActivityLog[] {
 export const DEMO_NEWS_POOL: Array<{
   headline: string;
   headlineEn: string;
+  summary: string;
+  source: string;
+  link: string;
   market: string;
   target: AgentId;
   sentiment: 'positive' | 'negative' | 'neutral';
   score: number;
 }> = [
-  { headline: 'Fed yetkilisi enflasyon hedefine yaklaşıldığını açıkladı.', headlineEn: 'Fed official signals inflation approaching target.', market: 'nasdaq', target: 'asuman', sentiment: 'positive', score: 0.91 },
-  { headline: 'BIST 100 bankacılık endeksinde güçlü yabancı girişi görüldü.', headlineEn: 'BIST 100 banking index sees strong foreign inflow.', market: 'bist', target: 'cengiz', sentiment: 'positive', score: 0.88 },
-  { headline: 'Ons Altın güvenli liman talebiyle 2.745$ direncini test ediyor.', headlineEn: 'Gold tests $2,745 resistance on safe-haven demand.', market: 'emtia', target: 'demir', sentiment: 'positive', score: 0.86 },
-  { headline: 'TCMB gecelik fonlama faizinde sıkı duruşunu korudu.', headlineEn: 'CBRT maintains tight stance on overnight rate.', market: 'fon', target: 'dogan', sentiment: 'neutral', score: 0.79 },
-  { headline: 'NVIDIA yeni nesil hızlandırıcı sevkiyatlarında rekor bildirdi.', headlineEn: 'NVIDIA reports record next-gen accelerator shipments.', market: 'nasdaq', target: 'asuman', sentiment: 'positive', score: 0.94 },
-  { headline: 'Brent petrol stoklarında beklenmedik 3 milyon varil artış.', headlineEn: 'Unexpected 3M barrel crude build weighs on Brent.', market: 'emtia', target: 'demir', sentiment: 'negative', score: 0.82 },
+  {
+    headline: 'Fed yetkilisi enflasyon hedefine yaklaşıldığını açıkladı.',
+    headlineEn: 'Fed official signals inflation approaching target.',
+    summary: 'ABD Merkez Bankası (Fed) üyelerinden gelen son açıklamalarda çekirdek enflasyonun kademeli olarak %2 hedefine yakınsadığı vurgulandı. Tahvil getirilerindeki sakinleşme NASDAQ teknoloji hisselerinde alım iştahını destekliyor.',
+    source: 'Bloomberg HT',
+    link: 'https://www.bloomberght.com/piyasalar',
+    market: 'nasdaq',
+    target: 'asuman',
+    sentiment: 'positive',
+    score: 0.91,
+  },
+  {
+    headline: 'BIST 100 bankacılık endeksinde güçlü yabancı girişi görüldü.',
+    headlineEn: 'BIST 100 banking index sees strong foreign inflow.',
+    summary: 'Borsa İstanbul’da bankacılık ve havacılık öncülüğünde işlem hacmi yükselirken yabancı kurumsal fonların nette alım tarafında yer aldığı gözlendi.',
+    source: 'Dünya Finans',
+    link: 'https://www.dunya.com/finans',
+    market: 'bist',
+    target: 'cengiz',
+    sentiment: 'positive',
+    score: 0.88,
+  },
+  {
+    headline: 'Ons Altın güvenli liman talebiyle güçlü seyrini sürdürüyor.',
+    headlineEn: 'Gold holds bullish momentum on safe-haven demand.',
+    summary: 'Küresel merkez bankalarının fiziksel altın alımları ve jeopolitik başlıklar Ons Altın ile TL bazlı Gram Altın fiyatlarında destek oluşturmaya devam ediyor.',
+    source: 'Investing.com TR',
+    link: 'https://tr.investing.com/commodities/gold',
+    market: 'emtia',
+    target: 'demir',
+    sentiment: 'positive',
+    score: 0.86,
+  },
+  {
+    headline: 'TCMB gecelik fonlama faizinde sıkı duruşunu korudu.',
+    headlineEn: 'CBRT maintains tight stance on overnight rate.',
+    summary: 'Türkiye Cumhuriyet Merkez Bankası dezenflasyon patikasını desteklemek amacıyla likidite yönetiminde sıkı duruşun süreceğini açıkladı. Para piyasası fonları (GTL, PPZ, TI1) günlük bileşik getiri avantajını koruyor.',
+    source: 'TCMB',
+    link: 'https://www.tcmb.gov.tr/',
+    market: 'fon',
+    target: 'dogan',
+    sentiment: 'neutral',
+    score: 0.79,
+  },
+  {
+    headline: 'NVIDIA yeni nesil hızlandırıcı sevkiyatlarında rekor bildirdi.',
+    headlineEn: 'NVIDIA reports record next-gen accelerator shipments.',
+    summary: 'Veri merkezi bulut sağlayıcılarının artan yapay zeka altyapı yatırımları sayesinde NVIDIA yeni nesil GPU sevkiyatlarında beklentilerin üzerinde büyüme kaydetti.',
+    source: 'Reuters Markets',
+    link: 'https://www.reuters.com/markets/',
+    market: 'nasdaq',
+    target: 'asuman',
+    sentiment: 'positive',
+    score: 0.94,
+  },
+  {
+    headline: 'Brent petrol stoklarında beklenmedik 3 milyon varil artış.',
+    headlineEn: 'Unexpected 3M barrel crude build weighs on Brent.',
+    summary: 'Haftalık enerji stok verilerinde ham petrol rezervlerinin beklentinin üzerinde artması Brent ve WTI vadeli kontratlarında kısa vadeli baskı yarattı.',
+    source: 'Investing.com TR',
+    link: 'https://tr.investing.com/commodities/brent-oil',
+    market: 'emtia',
+    target: 'demir',
+    sentiment: 'negative',
+    score: 0.82,
+  },
 ];
 
 export function generateDemoAnalysis(agentId: AgentId, symbol?: string, prompt?: string, isHeld?: boolean) {
@@ -258,13 +321,21 @@ export function createDemoFinbertItem(
   target: string,
   sentiment: 'positive' | 'negative' | 'neutral' = 'positive',
   score = 0.88,
-  headlineEn?: string
+  headlineEn?: string,
+  summary?: string,
+  source?: string,
+  link?: string
 ): FinbertNewsItem {
+  const ts = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   return {
     id: `news-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-    timestamp: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+    timestamp: ts,
+    published_at: ts,
     headline_tr: headline,
-    headline_en: headlineEn || headline,
+    headline_en: headlineEn || '',
+    summary: summary || `${headline} — Piyasa etkisi FinBERT duygu analizi ile değerlendirilerek ilgili uzman masasına iletildi.`,
+    source: source || 'KocFin Haber Merkezi',
+    link: link || 'https://www.bloomberght.com/piyasalar',
     target_market: market,
     target_agent: target,
     sentiment,

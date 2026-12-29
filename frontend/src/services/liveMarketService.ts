@@ -7,7 +7,7 @@
 
 import { CapacitorHttp } from '@capacitor/core';
 import { isNativeAndroid } from '../config/appMeta';
-import type { MarketPriceItem } from '../types';
+import type { FinbertNewsItem, MarketPriceItem } from '../types';
 import type { CandleBar } from '../data/kocfinCatalog';
 
 interface SymbolDef {
@@ -262,8 +262,10 @@ export async function fetchLiveCandles(
     }
   }
 
-  // 2. TEFAS Mutual Fund live NAV history (Android direct via CapacitorHttp)
-  if (['GTL', 'PPZ', 'TI1', 'TI3', 'MAC'].includes(upper)) {
+  // 2. TEFAS Mutual Fund live NAV history (Android direct via CapacitorHttp — any 3-char TEFAS code)
+  const isTefasCode =
+    TEFAS_CODES.includes(upper) || (/^[A-Z0-9]{3}$/.test(upper) && upper !== 'AMD' && upper !== 'WTI');
+  if (isTefasCode) {
     const tefasBars = await fetchDirectTefasCandles(upper, rangeId);
     if (tefasBars && tefasBars.length >= 5) {
       candleCache.set(cacheKey, { ts: Date.now(), bars: tefasBars });
@@ -317,24 +319,27 @@ export async function fetchLiveCandles(
   return null;
 }
 
-// ─── Official Live TEFAS Mutual Fund Fetcher (tefas.gov.tr/api/funds) ───
+// ─── Official Live TEFAS Mutual Fund Fetcher (tefas.gov.tr/api/funds/fonFiyatBilgiGetir) ───
 
 export interface LiveTefasFundQuote {
   code: string;
   name?: string;
+  category?: string;
   date?: string;
   price: number;
   dailyChangePct: number;
   return1m?: number;
   return3m?: number;
   return1y?: number;
+  riskLevel?: number;
+  isBankExclusive?: boolean;
   portfolioSizeTL?: number;
   investorCount?: number;
   source: 'tefas';
 }
 
 const TEFAS_BASE = 'https://www.tefas.gov.tr/api/funds';
-const TEFAS_CODES = ['GTL', 'PPZ', 'TI1', 'TI3', 'MAC'];
+const TEFAS_CODES = ['GTL', 'PPZ', 'TI1', 'TTE', 'AFT', 'IIH', 'TI3', 'MAC'];
 const TEFAS_HEADERS = {
   Accept: 'application/json, text/plain, */*',
   'Content-Type': 'application/json',
@@ -343,40 +348,19 @@ const TEFAS_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/146.0.0.0 Mobile Safari/537.36',
 };
 
-function formatYmd(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}${m}${day}`;
-}
+const sleepMs = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
 
 async function fetchDirectTefasCandles(code: string, rangeId: '1M' | '3M' | '6M' | '1Y'): Promise<CandleBar[] | null> {
   if (!isNativeAndroid()) return null;
-  const days = rangeId === '1M' ? 32 : rangeId === '3M' ? 95 : rangeId === '6M' ? 185 : 365;
-  const now = new Date();
-  const past = new Date(now.getTime() - days * 86400_000);
+  const periyod = rangeId === '1M' ? 1 : rangeId === '3M' ? 3 : rangeId === '6M' ? 6 : 12;
   try {
     const resp = await CapacitorHttp.post({
-      url: `${TEFAS_BASE}/fonGnlBlgSiraliGetir`,
+      url: `${TEFAS_BASE}/fonFiyatBilgiGetir`,
       headers: TEFAS_HEADERS,
       data: {
-        fonTipi: 'YAT',
-        fonKodu: code,
-        aramaMetni: null,
-        fonTurKod: null,
-        fonGrubu: null,
-        sfonTurKod: null,
-        fonTurAciklama: null,
-        kurucuKod: null,
-        basTarih: formatYmd(past),
-        bitTarih: formatYmd(now),
-        basSira: 1,
-        bitSira: 400,
+        fonKodu: code.toUpperCase(),
         dil: 'TR',
-        sFonTurKod: '',
-        fonKod: code,
-        fonGrup: '',
-        fonUnvanTip: '',
+        periyod,
       },
       connectTimeout: 10000,
       readTimeout: 12000,
@@ -399,12 +383,66 @@ async function fetchDirectTefasCandles(code: string, rangeId: '1M' | '3M' | '6M'
   }
 }
 
+export async function fetchSingleTefasFund(fundCode: string): Promise<LiveTefasFundQuote | null> {
+  const code = fundCode.trim().toUpperCase();
+  if (!code) return null;
+
+  // 1. Self-hosted backend /api/funds/{code}
+  if (!isNativeAndroid()) {
+    try {
+      const controller = new AbortController();
+      const t = window.setTimeout(() => controller.abort(), 7000);
+      const res = await fetch(`/api/funds/${encodeURIComponent(code)}`, { signal: controller.signal });
+      window.clearTimeout(t);
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        const data = await res.json();
+        if (data?.fund && data.fund.price > 0) return data.fund as LiveTefasFundQuote;
+      }
+    } catch {
+      // fall through
+    }
+    return null;
+  }
+
+  // 2. Android APK: direct official TEFAS fonFiyatBilgiGetir (zero CORS!)
+  try {
+    const resp = await CapacitorHttp.post({
+      url: `${TEFAS_BASE}/fonFiyatBilgiGetir`,
+      headers: TEFAS_HEADERS,
+      data: { fonKodu: code, dil: 'TR', periyod: 1 },
+      connectTimeout: 9000,
+      readTimeout: 10000,
+    });
+    if (resp.status < 200 || resp.status >= 300) return null;
+    const data = typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data;
+    const rows: any[] = (data?.resultList || [])
+      .filter((r: any) => r?.tarih && r?.fiyat != null)
+      .sort((a: any, b: any) => String(a.tarih).localeCompare(String(b.tarih)));
+    if (rows.length === 0) return null;
+    const latest = rows[rows.length - 1];
+    const prev = rows.length >= 2 ? rows[rows.length - 2] : null;
+    const p0 = Number(latest.fiyat);
+    const p1 = prev ? Number(prev.fiyat) : p0;
+    if (!Number.isFinite(p0) || p0 <= 0) return null;
+    return {
+      code,
+      name: latest.fonUnvan || code,
+      date: String(latest.tarih).slice(0, 10),
+      price: Number(p0.toFixed(6)),
+      dailyChangePct: p1 > 0 ? Number((((p0 - p1) / p1) * 100).toFixed(3)) : 0,
+      source: 'tefas',
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchLiveTefasFunds(): Promise<Record<string, LiveTefasFundQuote>> {
   // 1. Self-hosted backend /api/funds
   if (!isNativeAndroid()) {
     try {
       const controller = new AbortController();
-      const t = window.setTimeout(() => controller.abort(), 5000);
+      const t = window.setTimeout(() => controller.abort(), 12000);
       const res = await fetch('/api/funds', { signal: controller.signal });
       window.clearTimeout(t);
       if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
@@ -419,66 +457,13 @@ export async function fetchLiveTefasFunds(): Promise<Record<string, LiveTefasFun
     return {};
   }
 
-  // 2. Android APK: direct official TEFAS API via CapacitorHttp (zero CORS!)
-  const now = new Date();
-  const past = new Date(now.getTime() - 14 * 86400_000);
-  const startYmd = formatYmd(past);
-  const endYmd = formatYmd(now);
+  // 2. Android APK: sequential polite polling (350ms spacing) to avoid TEFAS HTTP 429 rate limits
   const out: Record<string, LiveTefasFundQuote> = {};
-
-  await Promise.allSettled(
-    TEFAS_CODES.map(async (code) => {
-      try {
-        const resp = await CapacitorHttp.post({
-          url: `${TEFAS_BASE}/fonGnlBlgSiraliGetir`,
-          headers: TEFAS_HEADERS,
-          data: {
-            fonTipi: 'YAT',
-            fonKodu: code,
-            aramaMetni: null,
-            fonTurKod: null,
-            fonGrubu: null,
-            sfonTurKod: null,
-            fonTurAciklama: null,
-            kurucuKod: null,
-            basTarih: startYmd,
-            bitTarih: endYmd,
-            basSira: 1,
-            bitSira: 5,
-            dil: 'TR',
-            sFonTurKod: '',
-            fonKod: code,
-            fonGrup: '',
-            fonUnvanTip: '',
-          },
-          connectTimeout: 9000,
-          readTimeout: 10000,
-        });
-        if (resp.status >= 200 && resp.status < 300) {
-          const data = typeof resp.data === 'string' ? JSON.parse(resp.data) : resp.data;
-          const rows: any[] = data?.resultList || [];
-          if (rows.length > 0) {
-            const p0 = Number(rows[0].fiyat || 0);
-            const p1 = rows.length > 1 ? Number(rows[1].fiyat || p0) : p0;
-            if (p0 > 0) {
-              out[code] = {
-                code,
-                name: rows[0].fonUnvan || code,
-                date: rows[0].tarih || now.toISOString().slice(0, 10),
-                price: Number(p0.toFixed(6)),
-                dailyChangePct: p1 > 0 ? Number((((p0 - p1) / p1) * 100).toFixed(3)) : 0,
-                portfolioSizeTL: Number(rows[0].portfoyBuyukluk || 0),
-                investorCount: Number(rows[0].kisiSayisi || 0),
-                source: 'tefas',
-              };
-            }
-          }
-        }
-      } catch {
-        // ignore single fund failure
-      }
-    })
-  );
+  for (const code of TEFAS_CODES) {
+    const q = await fetchSingleTefasFund(code);
+    if (q) out[code] = q;
+    await sleepMs(350);
+  }
 
   // Enrich with 1m / 3m / 1y returns
   for (const islem of [1, 0]) {
@@ -525,7 +510,181 @@ export async function fetchLiveTefasFunds(): Promise<Record<string, LiveTefasFun
     } catch {
       // ignore
     }
+    await sleepMs(300);
   }
 
   return out;
+}
+
+// ─── Live Financial RSS News Fetcher (Bloomberg HT, Dünya Finans, Investing TR) ───
+
+const RSS_SOURCES = [
+  { name: 'Bloomberg HT', url: 'https://www.bloomberght.com/rss' },
+  { name: 'Dünya Finans', url: 'https://www.dunya.com/rss?tur=finans' },
+  { name: 'Investing.com TR', url: 'https://tr.investing.com/rss/news_25.rss' },
+];
+
+function stripHtmlTags(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function classifyRssArticle(title: string, summary: string): {
+  market: string;
+  agent: string;
+  sentiment: 'positive' | 'negative' | 'neutral';
+  score: number;
+} {
+  const lower = `${title} ${summary}`.toLowerCase();
+  let market = 'FON';
+  let agent = 'dogan';
+  if (/(bist|borsa|kap|hisse|tcmb|thyao|asels|kchol|enflasyon|tl)/.test(lower)) {
+    market = 'BIST';
+    agent = 'cengiz';
+  } else if (/(nasdaq|fed|wall street|nvidia|apple|microsoft|s&p|abd|dolar|trump)/.test(lower)) {
+    market = 'NASDAQ';
+    agent = 'asuman';
+  } else if (/(altın|gold|petrol|brent|emtia|ons|gümüş|bakır)/.test(lower)) {
+    market = 'EMTIA';
+    agent = 'demir';
+  }
+
+  let sentiment: 'positive' | 'negative' | 'neutral' = 'neutral';
+  let score = 0.74;
+  if (/(rekor|yüksel|artış|büyüme|indirim|kâr|kazanç|ralli|pozitif|anlaşma)/.test(lower)) {
+    sentiment = 'positive';
+    score = 0.86;
+  } else if (/(düşüş|gerile|kriz|zarar|risk|baskı|saldırı|savaş|çöküş|kayıp)/.test(lower)) {
+    sentiment = 'negative';
+    score = 0.84;
+  }
+  return { market, agent, sentiment, score };
+}
+
+async function fetchRssXmlText(url: string): Promise<string | null> {
+  if (isNativeAndroid()) {
+    try {
+      const resp = await CapacitorHttp.get({
+        url,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36' },
+        connectTimeout: 8000,
+        readTimeout: 8000,
+      });
+      if (resp.status >= 200 && resp.status < 300 && typeof resp.data === 'string') {
+        return resp.data;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  const proxies = [
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+    `https://corsproxy.io/?url=${encodeURIComponent(url)}`,
+  ];
+  for (const p of proxies) {
+    try {
+      const controller = new AbortController();
+      const t = window.setTimeout(() => controller.abort(), 7000);
+      const res = await fetch(p, { signal: controller.signal });
+      window.clearTimeout(t);
+      if (res.ok) {
+        const txt = await res.text();
+        if (txt.includes('<item')) return txt;
+      }
+    } catch {
+      // next proxy
+    }
+  }
+  return null;
+}
+
+export async function fetchLiveFinanceNews(): Promise<FinbertNewsItem[]> {
+  // 1. Self-hosted backend /api/news/feed first
+  if (!isNativeAndroid()) {
+    try {
+      const controller = new AbortController();
+      const t = window.setTimeout(() => controller.abort(), 5000);
+      const res = await fetch('/api/news/feed', { signal: controller.signal });
+      window.clearTimeout(t);
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+        const data = await res.json();
+        if (Array.isArray(data?.feed) && data.feed.length > 0) {
+          return data.feed as FinbertNewsItem[];
+        }
+      }
+    } catch {
+      // fall through to RSS proxies
+    }
+  }
+
+  // 2. Direct RSS parse (Android CapacitorHttp or Browser CORS proxy)
+  const items: FinbertNewsItem[] = [];
+  const seen = new Set<string>();
+  const parser = new DOMParser();
+
+  for (const src of RSS_SOURCES) {
+    const xml = await fetchRssXmlText(src.url);
+    if (!xml) continue;
+    try {
+      const doc = parser.parseFromString(xml, 'text/xml');
+      const nodes = Array.from(doc.querySelectorAll('item')).slice(0, 7);
+      for (const node of nodes) {
+        const title = stripHtmlTags(node.querySelector('title')?.textContent || '');
+        const link = (node.querySelector('link')?.textContent || '').trim();
+        const rawDesc = stripHtmlTags(node.querySelector('description')?.textContent || '');
+        const pubDateRaw = (node.querySelector('pubDate')?.textContent || '').trim();
+        const key = title.toLowerCase().slice(0, 60);
+        if (!title || seen.has(key)) continue;
+        seen.add(key);
+
+        let timeStr = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+        let pubPretty = timeStr;
+        if (pubDateRaw) {
+          const dt = new Date(pubDateRaw);
+          if (!Number.isNaN(dt.getTime())) {
+            timeStr = dt.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+            pubPretty = dt.toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+          }
+        }
+
+        const summary =
+          rawDesc && rawDesc.length >= 25 && rawDesc.toLowerCase() !== title.toLowerCase()
+            ? rawDesc
+            : `${title} — Kaynak: ${src.name}. Haberin tam metni ve detayları için aşağıdaki orijinal kaynak bağlantısını açabilirsiniz.`;
+
+        const cls = classifyRssArticle(title, summary);
+        items.push({
+          id: `rss-${Date.now()}-${items.length}`,
+          timestamp: timeStr,
+          published_at: pubPretty,
+          headline_tr: title,
+          headline_en: '',
+          summary,
+          source: src.name,
+          link: link || 'https://www.bloomberght.com/piyasalar',
+          target_market: cls.market,
+          target_agent: cls.agent,
+          sentiment: cls.sentiment,
+          score: cls.score,
+          badge_color: cls.sentiment === 'positive' ? 'emerald' : cls.sentiment === 'negative' ? 'rose' : 'slate',
+        });
+      }
+    } catch {
+      // ignore parse error
+    }
+  }
+
+  return items;
 }

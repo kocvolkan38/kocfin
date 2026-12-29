@@ -108,18 +108,43 @@ class FinBERTService:
             "badge_color": badge_color
         }
 
-    def add_news(self, text_tr: str, target_market: str, target_agent: str, headline_en: str = None) -> Dict[str, Any]:
+    def add_news(
+        self,
+        text_tr: str,
+        target_market: str,
+        target_agent: str,
+        headline_en: str = None,
+        summary: str = "",
+        source: str = "KocFin",
+        link: str = "",
+        published_at: str = "",
+    ) -> Dict[str, Any]:
         import time
         from datetime import datetime
         from zoneinfo import ZoneInfo
+
+        # Deduplicate identical headlines
+        norm_key = text_tr.strip().lower()[:70]
+        for existing in self.news_feed:
+            if existing.get("headline_tr", "").strip().lower()[:70] == norm_key:
+                if link and not existing.get("link"):
+                    existing["link"] = link
+                if summary and not existing.get("summary"):
+                    existing["summary"] = summary
+                return existing
+
         analysis = self.analyze(text_tr, headline_en)
         ist_now = datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%H:%M:%S")
 
         news_item = {
-            "id": f"news-{int(time.time()*1000)}",
+            "id": f"news-{int(time.time()*1000)}-{len(self.news_feed)}",
             "timestamp": ist_now,
+            "published_at": published_at or ist_now,
             "headline_tr": text_tr,
             "headline_en": analysis["headline_en"],
+            "summary": summary or f"{text_tr} — Piyasa etkisi FinBERT modeli tarafından analiz edilerek {target_agent.capitalize()} masasına yönlendirildi.",
+            "source": source or "KocFin",
+            "link": link or "https://www.bloomberght.com/piyasalar",
             "target_market": target_market.upper(),
             "target_agent": target_agent,
             "sentiment": analysis["sentiment"],
@@ -127,26 +152,60 @@ class FinBERTService:
             "badge_color": analysis["badge_color"]
         }
         self.news_feed.insert(0, news_item)
-        if len(self.news_feed) > 50:
+        if len(self.news_feed) > 60:
             self.news_feed.pop()
         return news_item
 
     def _populate_initial_news(self):
         sample_items = [
-            ("Fed, faiz patikasında 25 baz puanlık indirim sinyali verdi.", "NASDAQ", "asuman", "Fed signals 25 bps rate cut on monetary easing path."),
-            ("THYAO yeni uçak siparişleri için anlaşma tamamlandığını duyurdu.", "BIST", "cengiz", "THYAO finalizes major fleet expansion deal with new aircraft orders."),
-            ("Ons Altın, küresel güvenli liman talebiyle 2.745$ direncini kırdı.", "EMTIA", "demir", "Gold breaks $2,745 resistance powered by global safe-haven demand."),
-            ("Brent petrol stoklarında beklenmedik 3 milyon varil artış yaşandı.", "EMTIA", "demir", "Unexpected 3 million barrel build in crude oil stockpiles causes pullback."),
-            ("NVIDIA, yeni nesil süperçip sevkiyatlarının başladığını açıkladı.", "NASDAQ", "asuman", "NVIDIA announces kickoff of next-gen superchip deliveries and record orders."),
-            ("TCMB gecelik fonlama faizinde sıkı duruşun süreceğini bildirdi.", "FON", "dogan", "CBRT affirms tight monetary policy stance on overnight lending rate.")
+            (
+                "Fed, faiz patikasında 25 baz puanlık indirim sinyali verdi.",
+                "NASDAQ",
+                "asuman",
+                "Fed signals 25 bps rate cut on monetary easing path.",
+                "ABD Merkez Bankası (Fed) yetkilileri enflasyon eğiliminin hedefe yaklaşmasıyla birlikte parasal gevşeme patikasında kademeli faiz indirimi mesajı verdi. ABD tahvil getirilerinde geri çekilme ve teknoloji hisselerinde alım iştahı öne çıkıyor.",
+                "Bloomberg HT",
+                "https://www.bloomberght.com/piyasalar",
+            ),
+            (
+                "THYAO yeni uçak siparişleri için anlaşma tamamlandığını duyurdu.",
+                "BIST",
+                "cengiz",
+                "THYAO finalizes major fleet expansion deal with new aircraft orders.",
+                "Türk Hava Yolları (THYAO) uzun vadeli filo genişleme stratejisi kapsamında yeni nesil geniş ve dar gövde uçak tedarik anlaşmasını KAP üzerinden duyurdu. Kargo ve yolcu kapasitesindeki artış orta vadeli ciro projeksiyonlarını destekliyor.",
+                "KAP / Borsa İstanbul",
+                "https://www.kap.org.tr/tr/sirket-bilgileri/ozet/1114-turk-hava-yollari-a-o",
+            ),
+            (
+                "Ons Altın, küresel güvenli liman talebiyle güçlü seyrini sürdürüyor.",
+                "EMTIA",
+                "demir",
+                "Gold sustains bullish momentum powered by global safe-haven demand.",
+                "Merkez bankalarının kesintisiz fiziksel altın rezerv alımları ve küresel jeopolitik gelişmeler Ons Altın ile TL bazlı Gram Altın fiyatlarını desteklemeye devam ediyor.",
+                "Investing.com TR",
+                "https://tr.investing.com/commodities/gold",
+            ),
+            (
+                "TCMB gecelik fonlama faizinde sıkı duruşun süreceğini bildirdi.",
+                "FON",
+                "dogan",
+                "CBRT affirms tight monetary policy stance on overnight lending rate.",
+                "Türkiye Cumhuriyet Merkez Bankası (TCMB) dezenflasyon sürecini desteklemek amacıyla sıkı para politikası duruşunu koruyacağını bildirdi. Para Piyasası Fonları (GTL, PPZ, TI1) günlük bileşik getiri avantajını sürdürüyor.",
+                "TCMB / Bloomberg HT",
+                "https://www.tcmb.gov.tr/",
+            ),
         ]
-        for tr, mkt, ag, en in sample_items:
+        for tr, mkt, ag, en, summary, source, link in sample_items:
             res = self.analyze(tr, en)
             self.news_feed.append({
                 "id": f"news-init-{len(self.news_feed)+1}",
-                "timestamp": "14:15:00",
+                "timestamp": "14:00:00",
+                "published_at": "Bugün",
                 "headline_tr": tr,
                 "headline_en": en,
+                "summary": summary,
+                "source": source,
+                "link": link,
                 "target_market": mkt,
                 "target_agent": ag,
                 "sentiment": res["sentiment"],

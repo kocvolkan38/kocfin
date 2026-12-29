@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  ArrowLeft,
   ArrowUpRight,
   BarChart3,
   Bell,
   BookOpen,
   Bot,
+  ChevronRight,
   Clock,
+  ExternalLink,
   Eye,
   Flame,
   Gamepad2,
@@ -16,6 +19,7 @@ import {
   Menu,
   Newspaper,
   PieChart,
+  RefreshCw,
   Search,
   Send,
   Settings,
@@ -91,6 +95,8 @@ interface FinancePortalProps {
   onConsumePendingRoute: () => void;
   onRefreshPrices: () => void;
   onRefreshFunds: () => void;
+  onLookupFund: (code: string) => Promise<LiveTefasFundQuote | null>;
+  onRefreshNews: () => void;
   onResetPortfolio: (initialCapital?: number) => Promise<void>;
   onWatchAgents: (focusAgentId?: AgentId) => void;
   onRunAnalysis: (agentId: string, symbol?: string, prompt?: string, isHeld?: boolean) => Promise<any>;
@@ -129,6 +135,8 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
   onConsumePendingRoute,
   onRefreshPrices,
   onRefreshFunds,
+  onLookupFund,
+  onRefreshNews,
   onResetPortfolio,
   onWatchAgents,
   onRunAnalysis,
@@ -146,6 +154,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
   const [selectedStock, setSelectedStock] = useState<string>('THYAO');
   const [selectedFundCode, setSelectedFundCode] = useState<string | null>(null);
   const [selectedCommodityId, setSelectedCommodityId] = useState<string | null>(null);
+  const [selectedNews, setSelectedNews] = useState<FinbertNewsItem | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [newsHeadline, setNewsHeadline] = useState('');
@@ -278,6 +287,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
     setRoute(id);
     if (id === 'funds') setSelectedFundCode(null);
     if (id === 'commodities') setSelectedCommodityId(null);
+    if (id === 'news') setSelectedNews(null);
     setMobileMenuOpen(false);
   };
 
@@ -686,6 +696,7 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
               heldSymbols={heldSymbols}
               isDarkTheme={isDarkTheme}
               onRefreshFunds={onRefreshFunds}
+              onLookupFund={onLookupFund}
               onSelectFund={setSelectedFundCode}
               onWatchAgents={onWatchAgents}
               onRunAnalysis={onRunAnalysis}
@@ -719,61 +730,192 @@ export const FinancePortal: React.FC<FinancePortalProps> = ({
             />
           )}
 
-          {/* 7. NEWS (FINBERT) */}
+          {/* 7. NEWS (FINBERT + CLICKABLE DETAIL & SOURCE LINK) */}
           {route === 'news' && (
             <div className="space-y-4 max-w-4xl mx-auto">
-              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-                <h3 className="font-bold text-sm text-slate-900 dark:text-white">Müjde'ye Sıcak Haber Gönder</h3>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <select
-                    value={newsMarket}
-                    onChange={(e) => setNewsMarket(e.target.value)}
-                    className="bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono"
-                  >
-                    <option value="bist">BIST → Cengiz</option>
-                    <option value="nasdaq">NASDAQ → Asuman</option>
-                    <option value="emtia">Emtia → Demir</option>
-                    <option value="fon">TEFAS → Doğan</option>
-                  </select>
-                  <input
-                    value={newsHeadline}
-                    onChange={(e) => setNewsHeadline(e.target.value)}
-                    placeholder="Haber başlığını yazın (Müjde ofiste ilgili masaya taşır)..."
-                    className="flex-1 bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs"
-                  />
+              {selectedNews ? (
+                /* Full News Article Detail View with Clickable Original Source Link */
+                <div className="space-y-4">
                   <button
-                    onClick={() => {
-                      if (!newsHeadline.trim()) return;
-                      onDispatchNews(newsHeadline.trim(), newsMarket, 'pozitif');
-                      setNewsHeadline('');
-                    }}
-                    className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                    onClick={() => setSelectedNews(null)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-500 text-xs font-semibold transition"
                   >
-                    <Send size={13} /> İlet
+                    <ArrowLeft size={14} /> Tüm Haberlere Dön
                   </button>
-                </div>
-              </div>
 
-              <div className="space-y-2.5">
-                {newsFeed.map(item => (
-                  <div key={item.id} className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
-                      <span className="font-bold text-sky-500">[{item.target_market.toUpperCase()}] → {item.target_agent.toUpperCase()}</span>
-                      <span className={`px-2 py-0.5 rounded font-bold ${
-                        item.sentiment === 'positive'
-                          ? 'bg-emerald-500/15 text-emerald-500'
-                          : item.sentiment === 'negative'
-                          ? 'bg-rose-500/15 text-rose-500'
-                          : 'bg-amber-500/15 text-amber-500'
+                  <article className="p-5 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                    <div className="flex items-center justify-between gap-2 flex-wrap text-xs font-mono">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-sky-500/15 text-sky-500 border border-sky-500/30 font-bold">
+                          {selectedNews.target_market.toUpperCase()}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
+                          Kaynak: {selectedNews.source || 'KocFin Haber Merkezi'}
+                        </span>
+                        <span className="text-slate-400 inline-flex items-center gap-1">
+                          <Clock size={12} /> {selectedNews.published_at || selectedNews.timestamp}
+                        </span>
+                      </div>
+                      <span className={`px-2.5 py-0.5 rounded-lg font-bold ${
+                        selectedNews.sentiment === 'positive'
+                          ? 'bg-emerald-500/15 text-emerald-500 border border-emerald-500/30'
+                          : selectedNews.sentiment === 'negative'
+                          ? 'bg-rose-500/15 text-rose-500 border border-rose-500/30'
+                          : 'bg-amber-500/15 text-amber-500 border border-amber-500/30'
                       }`}>
-                        FinBERT: {item.sentiment.toUpperCase()} %{Math.round(item.score * 100)}
+                        FinBERT: {selectedNews.sentiment === 'positive' ? 'POZİTİF' : selectedNews.sentiment === 'negative' ? 'NEGATİF' : 'NÖTR'} %{Math.round(selectedNews.score * 100)}
                       </span>
                     </div>
-                    <p className="text-sm font-semibold text-slate-900 dark:text-white">{item.headline_tr}</p>
-                    {item.headline_en && <p className="text-xs italic text-slate-500">EN: "{item.headline_en}"</p>}
+
+                    <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-snug">
+                      {selectedNews.headline_tr}
+                    </h2>
+
+                    {selectedNews.headline_en && selectedNews.headline_en !== selectedNews.headline_tr && (
+                      <p className="text-xs italic text-slate-500 border-l-2 border-slate-300 dark:border-slate-700 pl-3">
+                        EN: {selectedNews.headline_en}
+                      </p>
+                    )}
+
+                    {/* Detailed Summary Body */}
+                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-sm text-slate-700 dark:text-slate-200 leading-relaxed whitespace-pre-line">
+                      {selectedNews.summary || `${selectedNews.headline_tr} — Bu haber Müjde tarafından FinBERT duygu analizinden geçirilerek ${selectedNews.target_agent.toUpperCase()} uzman masasına iletilmiştir.`}
+                    </div>
+
+                    {/* FinBERT Sentiment Bar + Target Agent */}
+                    <div className="p-3.5 rounded-xl bg-sky-500/5 border border-sky-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="text-xs text-slate-600 dark:text-slate-300">
+                        <span className="font-bold text-sky-500">İlgili AI Analist: </span>
+                        {selectedNews.target_agent.toUpperCase()} masasına yönlendirildi.
+                      </div>
+                      <button
+                        onClick={() => onWatchAgents(selectedNews.target_agent)}
+                        className="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-600 dark:text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 transition shrink-0"
+                      >
+                        <Eye size={13} /> {selectedNews.target_agent.toUpperCase()} Masasını İzle
+                      </button>
+                    </div>
+
+                    {/* Prominent Clickable Original Source Link */}
+                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold uppercase text-slate-400">Orijinal Haber Kaynağı</div>
+                        <a
+                          href={selectedNews.link && selectedNews.link !== '#' ? selectedNews.link : 'https://www.bloomberght.com/piyasalar'}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs font-mono text-sky-500 hover:underline truncate block"
+                        >
+                          {selectedNews.link && selectedNews.link !== '#' ? selectedNews.link : 'https://www.bloomberght.com/piyasalar'}
+                        </a>
+                      </div>
+                      <a
+                        href={selectedNews.link && selectedNews.link !== '#' ? selectedNews.link : 'https://www.bloomberght.com/piyasalar'}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs inline-flex items-center justify-center gap-2 shadow-lg shadow-sky-900/25 transition shrink-0"
+                      >
+                        <span>Kaynağa Git ({selectedNews.source || 'Haber Sitesi'})</span>
+                        <ExternalLink size={14} />
+                      </a>
+                    </div>
+                  </article>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div>
+                      <h2 className="text-xl font-bold text-slate-900 dark:text-white">Canlı Finans Haberleri (FinBERT)</h2>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Detayını okumak ve orijinal kaynak bağlantısına gitmek için herhangi bir habere tıklayın
+                      </p>
+                    </div>
+                    <button
+                      onClick={onRefreshNews}
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-500 text-xs font-mono font-semibold inline-flex items-center gap-1.5 transition"
+                    >
+                      <RefreshCw size={12} /> Haberleri Yenile
+                    </button>
                   </div>
-                ))}
-              </div>
+
+                  <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-white">Müjde'ye Sıcak Haber Gönder</h3>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <select
+                        value={newsMarket}
+                        onChange={(e) => setNewsMarket(e.target.value)}
+                        className="bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono"
+                      >
+                        <option value="bist">BIST → Cengiz</option>
+                        <option value="nasdaq">NASDAQ → Asuman</option>
+                        <option value="emtia">Emtia → Demir</option>
+                        <option value="fon">TEFAS → Doğan</option>
+                      </select>
+                      <input
+                        value={newsHeadline}
+                        onChange={(e) => setNewsHeadline(e.target.value)}
+                        placeholder="Haber başlığını yazın (Müjde ofiste ilgili masaya taşır)..."
+                        className="flex-1 bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-xs"
+                      />
+                      <button
+                        onClick={() => {
+                          if (!newsHeadline.trim()) return;
+                          onDispatchNews(newsHeadline.trim(), newsMarket, 'pozitif');
+                          setNewsHeadline('');
+                        }}
+                        className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                      >
+                        <Send size={13} /> İlet
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {newsFeed.map(item => (
+                      <button
+                        key={item.id}
+                        onClick={() => setSelectedNews(item)}
+                        className="w-full text-left p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-sky-500/70 transition space-y-2 group"
+                      >
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] font-mono">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-sky-500">[{item.target_market.toUpperCase()}] → {item.target_agent.toUpperCase()}</span>
+                            <span className="text-slate-400">• {item.source || 'KocFin'}</span>
+                            <span className="text-slate-400">• {item.published_at || item.timestamp}</span>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded font-bold ${
+                            item.sentiment === 'positive'
+                              ? 'bg-emerald-500/15 text-emerald-500'
+                              : item.sentiment === 'negative'
+                              ? 'bg-rose-500/15 text-rose-500'
+                              : 'bg-amber-500/15 text-amber-500'
+                          }`}>
+                            FinBERT: {item.sentiment.toUpperCase()} %{Math.round(item.score * 100)}
+                          </span>
+                        </div>
+                        <p className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-sky-500 transition">
+                          {item.headline_tr}
+                        </p>
+                        {item.summary && (
+                          <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
+                            {item.summary}
+                          </p>
+                        )}
+                        <div className="flex items-center justify-between text-[11px] text-sky-500 font-semibold pt-0.5">
+                          <span className="inline-flex items-center gap-1">
+                            Detayı Oku & Kaynağa Git <ChevronRight size={13} className="group-hover:translate-x-0.5 transition-transform" />
+                          </span>
+                          {item.link && item.link !== '#' && (
+                            <span className="text-[10px] font-mono text-slate-400 inline-flex items-center gap-1">
+                              <ExternalLink size={10} /> Kaynak linki mevcut
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           )}
 

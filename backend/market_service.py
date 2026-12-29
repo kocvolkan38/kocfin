@@ -302,8 +302,17 @@ RSS_FEEDS = [
     {"name": "Dünya Finans", "url": "https://www.dunya.com/rss?tur=finans"},
 ]
 
-def fetch_rss_news(finbert_service = None, limit: int = 15) -> List[Dict[str, Any]]:
-    """Fetches high-quality financial RSS news and enriches with FinBERT sentiment."""
+def _clean_html(raw: str) -> str:
+    import html, re
+    if not raw:
+        return ""
+    text = re.sub(r"<[^>]+>", " ", raw)
+    text = html.unescape(text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
+
+def fetch_rss_news(finbert_service = None, limit: int = 20) -> List[Dict[str, Any]]:
+    """Fetches real Turkish & global financial RSS news with full summaries and clickable source links."""
     global _news_cache, _news_cache_time
     now = time.time()
     if _news_cache and (now - _news_cache_time < _news_cache_ttl):
@@ -311,14 +320,15 @@ def fetch_rss_news(finbert_service = None, limit: int = 15) -> List[Dict[str, An
 
     headers = {"User-Agent": USER_AGENT}
     all_news = []
+    seen_titles = set()
 
     for feed in RSS_FEEDS:
         try:
-            resp = requests.get(feed["url"], headers=headers, timeout=5)
+            resp = requests.get(feed["url"], headers=headers, timeout=6)
             if resp.status_code == 200:
                 root = ET.fromstring(resp.content)
                 items = root.findall(".//item")
-                for item in items[:6]:
+                for item in items[:7]:
                     title_elem = item.find("title")
                     link_elem = item.find("link")
                     pubdate_elem = item.find("pubDate")
@@ -327,42 +337,60 @@ def fetch_rss_news(finbert_service = None, limit: int = 15) -> List[Dict[str, An
                     if title_elem is None or not title_elem.text:
                         continue
 
-                    raw_title = title_elem.text.strip()
-                    # Clean trailing source tags e.g. " - Bloomberg HT"
-                    if " - " in raw_title:
-                        raw_title = raw_title.rsplit(" - ", 1)[0].strip()
+                    raw_title = _clean_html(title_elem.text)
+                    source_name = feed["name"]
+                    if " - " in raw_title and feed["name"] == "Google Finans TR":
+                        parts = raw_title.rsplit(" - ", 1)
+                        raw_title = parts[0].strip()
+                        if len(parts[1].strip()) <= 32:
+                            source_name = parts[1].strip()
 
-                    link = link_elem.text.strip() if link_elem is not None and link_elem.text else "#"
-                    pub_date = pubdate_elem.text.strip() if pubdate_elem is not None and pubdate_elem.text else datetime.now().strftime("%H:%M")
-                    summary = desc_elem.text.strip() if desc_elem is not None and desc_elem.text else ""
+                    t_key = raw_title.lower()[:65]
+                    if not raw_title or t_key in seen_titles:
+                        continue
+                    seen_titles.add(t_key)
+
+                    link = link_elem.text.strip() if link_elem is not None and link_elem.text else ""
+                    pub_date = pubdate_elem.text.strip() if pubdate_elem is not None and pubdate_elem.text else datetime.now().strftime("%d.%m.%Y %H:%M")
+                    summary = _clean_html(desc_elem.text) if desc_elem is not None and desc_elem.text else ""
+                    if not summary or summary.lower() == raw_title.lower() or len(summary) < 25:
+                        summary = f"{raw_title} — Kaynak: {source_name}. Haberin tam metni ve piyasa ayrıntıları için aşağıdaki orijinal kaynak bağlantısını açabilirsiniz."
 
                     # Detect target market
-                    lower_t = raw_title.lower()
-                    if any(w in lower_t for w in ["bist", "borsa", "kap", "hisse", "tcmb", "thyao", "asels", "kchol"]):
+                    lower_t = (raw_title + " " + summary).lower()
+                    if any(w in lower_t for w in ["bist", "borsa", "kap", "hisse", "tcmb", "thyao", "asels", "kchol", "tl", "enflasyon"]):
                         target_market = "bist"; target_agent = "cengiz"
-                    elif any(w in lower_t for w in ["nasdaq", "fed", "wall street", "nvidia", "apple", "microsoft", "s&p"]):
+                    elif any(w in lower_t for w in ["nasdaq", "fed", "wall street", "nvidia", "apple", "microsoft", "s&p", "abd", "trump", "dolar"]):
                         target_market = "nasdaq"; target_agent = "asuman"
-                    elif any(w in lower_t for w in ["altın", "gold", "petrol", "brent", "emtia", "ons", "gümüş"]):
+                    elif any(w in lower_t for w in ["altın", "gold", "petrol", "brent", "emtia", "ons", "gümüş", "bakır"]):
                         target_market = "emtia"; target_agent = "demir"
                     else:
                         target_market = "fon"; target_agent = "dogan"
 
-                    # FinBERT Sentiment
                     sentiment = "neutral"
-                    sentiment_score = 0.5
+                    sentiment_score = 0.72
                     sentiment_label = "Nötr"
 
                     if finbert_service:
-                        fb_item = finbert_service.add_news(raw_title, target_market, target_agent)
+                        fb_item = finbert_service.add_news(
+                            raw_title,
+                            target_market,
+                            target_agent,
+                            summary=summary,
+                            source=source_name,
+                            link=link,
+                            published_at=pub_date,
+                        )
                         sentiment = fb_item.get("sentiment", "neutral")
-                        sentiment_score = fb_item.get("score", 0.5)
-                        sentiment_label = fb_item.get("label", "Nötr")
+                        sentiment_score = fb_item.get("score", 0.72)
+                        sentiment_label = "Pozitif" if sentiment == "positive" else ("Negatif" if sentiment == "negative" else "Nötr")
 
                     all_news.append({
                         "id": f"news-{int(time.time()*1000)}-{random.randint(100, 999)}",
                         "title": raw_title,
+                        "summary": summary,
                         "link": link,
-                        "source": feed["name"],
+                        "source": source_name,
                         "date": pub_date,
                         "market": target_market,
                         "target_agent": target_agent,
@@ -575,62 +603,19 @@ TEFAS_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0.0.0 Safari/537.36",
 }
 TEFAS_BASE = "https://www.tefas.gov.tr/api/funds"
-TRACKED_TEFAS_CODES = ["GTL", "PPZ", "TI1", "TI3", "MAC"]
+TRACKED_TEFAS_CODES = ["GTL", "PPZ", "TI1", "TTE", "AFT", "IIH", "TI3", "MAC"]
 
 _tefas_cache: Dict[str, Dict[str, Any]] = {}
 _tefas_cache_time: float = 0.0
+_tefas_returns_cache: Dict[str, Dict[str, Any]] = {}
+_tefas_returns_time: float = 0.0
 
-def fetch_live_tefas_funds(codes: Optional[List[str]] = None, force: bool = False) -> Dict[str, Dict[str, Any]]:
-    """Fetches real live NAV prices, daily change, AUM, investor count, and 1m/3m/1y returns from official TEFAS API."""
-    from datetime import date, timedelta
-    global _tefas_cache, _tefas_cache_time
-
+def _get_tefas_returns_map(force: bool = False) -> Dict[str, Dict[str, Any]]:
+    global _tefas_returns_cache, _tefas_returns_time
     now = time.time()
-    if not force and _tefas_cache and (now - _tefas_cache_time < 300):
-        return _tefas_cache
-
-    target_codes = [c.upper() for c in (codes or TRACKED_TEFAS_CODES)]
-    target_set = set(target_codes)
-    today = date.today()
-    past = today - timedelta(days=14)
-    start_ymd = past.strftime("%Y%m%d")
-    end_ymd = today.strftime("%Y%m%d")
-
-    results: Dict[str, Dict[str, Any]] = {}
-
-    # 1. Fetch latest price, daily change, AUM, investor count for each tracked fund
-    for fcode in target_codes:
-        try:
-            payload = {
-                "fonTipi": "YAT", "fonKodu": fcode, "aramaMetni": None, "fonTurKod": None,
-                "fonGrubu": None, "sfonTurKod": None, "fonTurAciklama": None, "kurucuKod": None,
-                "basTarih": start_ymd, "bitTarih": end_ymd,
-                "basSira": 1, "bitSira": 5, "dil": "TR",
-                "sFonTurKod": "", "fonKod": fcode, "fonGrup": "", "fonUnvanTip": "",
-            }
-            resp = requests.post(f"{TEFAS_BASE}/fonGnlBlgSiraliGetir", json=payload, headers=TEFAS_HEADERS, timeout=10)
-            if resp.status_code == 200:
-                rows = resp.json().get("resultList") or []
-                if rows:
-                    r0 = rows[0]
-                    r1 = rows[1] if len(rows) > 1 else None
-                    p0 = float(r0.get("fiyat") or 0)
-                    p1 = float(r1.get("fiyat") or p0) if r1 else p0
-                    chg = round(((p0 - p1) / p1) * 100, 3) if p1 > 0 else 0.0
-                    results[fcode] = {
-                        "code": fcode,
-                        "name": r0.get("fonUnvan") or fcode,
-                        "date": r0.get("tarih") or today.isoformat(),
-                        "price": round(p0, 6),
-                        "dailyChangePct": chg,
-                        "portfolioSizeTL": float(r0.get("portfoyBuyukluk") or 0),
-                        "investorCount": int(r0.get("kisiSayisi") or 0),
-                        "source": "tefas",
-                    }
-        except Exception:
-            continue
-
-    # 2. Enrich with 1m / 3m / 1y returns from fonGetiriBazliBilgiGetir (both TEFAS & bank-exclusive)
+    if not force and _tefas_returns_cache and (now - _tefas_returns_time < 600):
+        return _tefas_returns_cache
+    out: Dict[str, Dict[str, Any]] = {}
     for islem in (1, 0):
         try:
             payload = {
@@ -644,49 +629,116 @@ def fetch_live_tefas_funds(codes: Optional[List[str]] = None, force: bool = Fals
             if resp.status_code == 200:
                 for row in resp.json().get("resultList") or []:
                     code = (row.get("fonKodu") or "").upper()
-                    if code in target_set:
-                        entry = results.setdefault(code, {"code": code, "source": "tefas"})
-                        if row.get("getiri1a") is not None:
-                            entry["return1m"] = round(float(row["getiri1a"]), 2)
-                        if row.get("getiri3a") is not None:
-                            entry["return3m"] = round(float(row["getiri3a"]), 2)
-                        if row.get("getiri1y") is not None:
-                            entry["return1y"] = round(float(row["getiri1y"]), 2)
+                    if not code:
+                        continue
+                    out[code] = {
+                        "name": row.get("fonUnvan") or code,
+                        "category": row.get("fonTurAciklama") or "Yatırım Fonu",
+                        "riskLevel": int(row.get("riskDegeri") or 4),
+                        "isBankExclusive": not bool(row.get("tefasDurum", True)),
+                        "return1m": round(float(row["getiri1a"]), 2) if row.get("getiri1a") is not None else None,
+                        "return3m": round(float(row["getiri3a"]), 2) if row.get("getiri3a") is not None else None,
+                        "return1y": round(float(row["getiri1y"]), 2) if row.get("getiri1y") is not None else None,
+                    }
         except Exception:
             continue
+        time.sleep(0.35)
+    if out:
+        _tefas_returns_cache = out
+        _tefas_returns_time = now
+    return _tefas_returns_cache
+
+def fetch_single_tefas_fund(fund_code: str) -> Optional[Dict[str, Any]]:
+    """Fetches real live TEFAS unit price, daily % change and returns for ANY fund code using fonFiyatBilgiGetir."""
+    code = fund_code.strip().upper()
+    if not code:
+        return None
+    try:
+        resp = requests.post(
+            f"{TEFAS_BASE}/fonFiyatBilgiGetir",
+            json={"fonKodu": code, "dil": "TR", "periyod": 1},
+            headers=TEFAS_HEADERS,
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return None
+        rows = [
+            r for r in (resp.json().get("resultList") or [])
+            if r.get("tarih") and r.get("fiyat") is not None
+        ]
+        if not rows:
+            return None
+        rows.sort(key=lambda r: str(r["tarih"]))
+        latest = rows[-1]
+        prev = rows[-2] if len(rows) >= 2 else None
+        p0 = float(latest["fiyat"])
+        p1 = float(prev["fiyat"]) if prev else p0
+        chg = round(((p0 - p1) / p1) * 100, 3) if p1 > 0 else 0.0
+        ret_info = _get_tefas_returns_map().get(code, {})
+        item = {
+            "code": code,
+            "name": latest.get("fonUnvan") or ret_info.get("name") or code,
+            "category": ret_info.get("category") or "Yatırım Fonu",
+            "date": str(latest["tarih"])[:10],
+            "price": round(p0, 6),
+            "dailyChangePct": chg,
+            "return1m": ret_info.get("return1m"),
+            "return3m": ret_info.get("return3m"),
+            "return1y": ret_info.get("return1y"),
+            "riskLevel": ret_info.get("riskLevel", 4),
+            "isBankExclusive": ret_info.get("isBankExclusive", False),
+            "source": "tefas",
+        }
+        _tefas_cache[code] = item
+        return item
+    except Exception:
+        return None
+
+def fetch_live_tefas_funds(codes: Optional[List[str]] = None, force: bool = False) -> Dict[str, Dict[str, Any]]:
+    """Fetches real live TEFAS unit prices & returns with polite throttling to avoid HTTP 429."""
+    global _tefas_cache, _tefas_cache_time
+
+    now = time.time()
+    if not force and _tefas_cache and (now - _tefas_cache_time < 420):
+        return _tefas_cache
+
+    target_codes = [c.upper() for c in (codes or TRACKED_TEFAS_CODES)]
+    _get_tefas_returns_map(force=force)
+    results: Dict[str, Dict[str, Any]] = {}
+
+    for fcode in target_codes:
+        item = fetch_single_tefas_fund(fcode)
+        if item:
+            results[fcode] = item
+        time.sleep(0.35)
 
     if results:
-        _tefas_cache = results
+        _tefas_cache.update(results)
         _tefas_cache_time = now
     return _tefas_cache
 
 def fetch_tefas_fund_candles(fund_code: str, range_str: str = "3mo") -> List[Dict[str, Any]]:
-    """Fetches real daily NAV history from official TEFAS API formatted as Lightweight Charts candles."""
-    from datetime import date, timedelta
+    """Fetches real daily NAV history from official TEFAS fonFiyatBilgiGetir endpoint."""
     code = fund_code.strip().upper()
-    days_map = {"1mo": 32, "3mo": 95, "6mo": 185, "1y": 365}
-    days = days_map.get(range_str, 95)
-    today = date.today()
-    past = today - timedelta(days=days)
+    period_map = {"1mo": 1, "3mo": 3, "6mo": 6, "1y": 12}
+    periyod = period_map.get(range_str, 3)
     try:
-        payload = {
-            "fonTipi": "YAT", "fonKodu": code, "aramaMetni": None, "fonTurKod": None,
-            "fonGrubu": None, "sfonTurKod": None, "fonTurAciklama": None, "kurucuKod": None,
-            "basTarih": past.strftime("%Y%m%d"), "bitTarih": today.strftime("%Y%m%d"),
-            "basSira": 1, "bitSira": 400, "dil": "TR",
-            "sFonTurKod": "", "fonKod": code, "fonGrup": "", "fonUnvanTip": "",
-        }
-        resp = requests.post(f"{TEFAS_BASE}/fonGnlBlgSiraliGetir", json=payload, headers=TEFAS_HEADERS, timeout=12)
+        resp = requests.post(
+            f"{TEFAS_BASE}/fonFiyatBilgiGetir",
+            json={"fonKodu": code, "dil": "TR", "periyod": periyod},
+            headers=TEFAS_HEADERS,
+            timeout=12,
+        )
         if resp.status_code != 200:
             return []
         rows = resp.json().get("resultList") or []
         by_day: Dict[str, Dict[str, Any]] = {}
         for r in rows:
             t_str = str(r.get("tarih") or "")[:10]
-            p = float(r.get("fiyat") or 0)
-            if len(t_str) == 10 and p > 0:
-                val = round(p, 6)
-                by_day[t_str] = {"time": t_str, "open": val, "high": val, "low": val, "close": val}
+            if len(t_str) == 10 and r.get("fiyat") is not None:
+                p = round(float(r["fiyat"]), 6)
+                if p > 0:
+                    by_day[t_str] = {"time": t_str, "open": p, "high": p, "low": p, "close": p}
         return [by_day[k] for k in sorted(by_day.keys())]
     except Exception:
         return []

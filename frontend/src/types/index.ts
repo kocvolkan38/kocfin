@@ -246,8 +246,12 @@ export interface PortfolioData {
 export interface FinbertNewsItem {
   id: string;
   timestamp: string;
+  published_at?: string;
   headline_tr: string;
   headline_en: string;
+  summary?: string;
+  source?: string;
+  link?: string;
   target_market: string;
   target_agent: string;
   sentiment: 'positive' | 'negative' | 'neutral';
