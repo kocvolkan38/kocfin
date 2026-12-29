@@ -1,0 +1,17 @@
+[Unit]
+Description=KocFin AI Portfolio & Trading Floor Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+# Adjust WorkingDirectory to your homelab folder path:
+WorkingDirectory=/opt/kocfin
+ExecStart=/opt/kocfin/start.sh
+Restart=always
+RestartSec=5
+Environment=HOST=0.0.0.0
+Environment=PORT=8000
+
+[Install]
+WantedBy=multi-user.target

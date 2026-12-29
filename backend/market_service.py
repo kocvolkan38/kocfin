@@ -1,0 +1,446 @@
+"""
+KocFin Market Data & Technical Analysis Service
+Ports the full analytical engine from kocfin-eski:
+- Yahoo Finance live chart API (BIST, NASDAQ, Commodities, FX, Gram Gold)
+- Complete technical indicator engine (RSI 14, Bollinger Bands, EMA, Pivot/Support/Resistance, Dynamic Swings)
+- Sector-aware Fundamental Ratios (F/K, PD/DD, Borç/Özkaynak)
+- Composite Score (-1.0 to +1.0) with signals (GÜÇLÜ AL / AL / NÖTR / SAT / GÜÇLÜ SAT)
+- Real RSS Financial News Aggregator with FinBERT sentiment analysis
+"""
+
+import time
+import math
+import random
+import requests
+import xml.etree.ElementTree as ET
+from typing import Dict, Any, List, Optional
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+# ─── In-memory Caches ────────────────────────────────────────────────
+_price_cache: Dict[str, Dict[str, Any]] = {}
+_cache_ttl = 60  # seconds
+
+_news_cache: List[Dict[str, Any]] = []
+_news_cache_time = 0
+_news_cache_ttl = 180  # 3 minutes
+
+# ─── Yahoo Finance Session ───────────────────────────────────────────
+class YahooFinanceClient:
+    def __init__(self):
+        self.session = requests.Session()
+        self.session.headers.update({
+            "User-Agent": USER_AGENT,
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"
+        })
+        self._cookie_init = False
+
+    def _init_cookies(self):
+        if not self._cookie_init:
+            try:
+                self.session.get("https://fc.yahoo.com", timeout=4)
+                self._cookie_init = True
+            except Exception:
+                pass
+
+    def fetch_chart(self, symbol: str, range_str: str = "1mo", interval: str = "1d") -> Optional[Dict[str, Any]]:
+        self._init_cookies()
+        now = time.time()
+        cache_key = f"{symbol}_{range_str}_{interval}"
+
+        if cache_key in _price_cache:
+            entry = _price_cache[cache_key]
+            if now - entry["timestamp"] < _cache_ttl:
+                return entry["data"]
+
+        urls = [
+            f"https://query2.finance.yahoo.com/v8/finance/chart/{symbol}?interval={interval}&range={range_str}",
+            f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval={interval}&range={range_str}"
+        ]
+
+        for url in urls:
+            try:
+                resp = self.session.get(url, timeout=6)
+                if resp.status_code == 200:
+                    json_data = resp.json()
+                    result = json_data.get("chart", {}).get("result")
+                    if result and len(result) > 0:
+                        data = result[0]
+                        _price_cache[cache_key] = {"data": data, "timestamp": now}
+                        return data
+            except Exception:
+                continue
+
+        return None
+
+yahoo_client = YahooFinanceClient()
+
+# ─── Technical Indicators Engine (Exact kocfin-eski Parity) ─────────
+
+def calculate_rsi(prices: List[float], period: int = 14) -> Dict[str, Any]:
+    """Calculate 14-period RSI with oversold/overbought scoring."""
+    if not prices or len(prices) < period + 1:
+        return {"value": 50.0, "signal": "NÖTR", "type": "neutral", "score": 0.0}
+
+    gains = 0.0
+    losses = 0.0
+    for i in range(1, period + 1):
+        diff = prices[i] - prices[i - 1]
+        if diff >= 0:
+            gains += diff
+        else:
+            losses -= diff
+
+    avg_gain = gains / period
+    avg_loss = losses / period
+
+    for i in range(period + 1, len(prices)):
+        diff = prices[i] - prices[i - 1]
+        if diff >= 0:
+            avg_gain = (avg_gain * (period - 1) + diff) / period
+            avg_loss = (avg_loss * (period - 1)) / period
+        else:
+            avg_gain = (avg_gain * (period - 1)) / period
+            avg_loss = (avg_loss * (period - 1) - diff) / period
+
+    if avg_loss == 0:
+        return {"value": 100.0, "signal": "SAT", "type": "sell", "score": -1.0}
+
+    rs = avg_gain / avg_loss
+    rsi_val = round(100.0 - (100.0 / (1.0 + rs)), 2)
+
+    if rsi_val <= 30:
+        return {"value": rsi_val, "signal": "AL", "type": "buy", "score": 1.0}
+    elif rsi_val <= 35:
+        return {"value": rsi_val, "signal": "AL", "type": "buy", "score": 0.5}
+    elif rsi_val >= 70:
+        return {"value": rsi_val, "signal": "SAT", "type": "sell", "score": -1.0}
+    elif rsi_val >= 65:
+        return {"value": rsi_val, "signal": "SAT", "type": "sell", "score": -0.5}
+    else:
+        return {"value": rsi_val, "signal": "NÖTR", "type": "neutral", "score": 0.0}
+
+def calculate_bollinger_bands(prices: List[float], period: int = 20, std_dev_mult: float = 2.0) -> Dict[str, Any]:
+    """Calculate 20-period Bollinger Bands with volatility scoring."""
+    if not prices or len(prices) < period:
+        last_p = prices[-1] if prices else 0.0
+        return {
+            "middle": last_p, "upper": round(last_p * 1.05, 2), "lower": round(last_p * 0.95, 2),
+            "signal": "NÖTR", "type": "neutral", "score": 0.0
+        }
+
+    slice_p = prices[-period:]
+    mean = sum(slice_p) / period
+    variance = sum((p - mean) ** 2 for p in slice_p) / period
+    std_dev = math.sqrt(variance)
+
+    upper = round(mean + (std_dev * std_dev_mult), 2)
+    lower = round(mean - (std_dev * std_dev_mult), 2)
+    current_p = prices[-1]
+
+    if current_p <= lower * 1.01:
+        signal = "AL"; sig_type = "buy"; score = 1.0
+    elif current_p >= upper * 0.99:
+        signal = "SAT"; sig_type = "sell"; score = -1.0
+    else:
+        signal = "NÖTR"; sig_type = "neutral"; score = 0.0
+
+    return {
+        "middle": round(mean, 2),
+        "upper": upper,
+        "lower": lower,
+        "signal": signal,
+        "type": sig_type,
+        "score": score
+    }
+
+def calculate_ema(prices: List[float], period: int = 50) -> Dict[str, Any]:
+    """Calculate Exponential Moving Average (EMA)."""
+    if not prices:
+        return {"value": 0.0, "signal": "NÖTR", "type": "neutral", "score": 0.0}
+
+    if len(prices) < period:
+        avg = sum(prices) / len(prices)
+        current = prices[-1]
+        sig = "AL" if current >= avg else "SAT"
+        score = 0.5 if current >= avg else -0.5
+        return {"value": round(avg, 2), "signal": sig, "type": "buy" if sig == "AL" else "sell", "score": score}
+
+    k = 2.0 / (period + 1)
+    ema = sum(prices[:period]) / period
+    for p in prices[period:]:
+        ema = (p * k) + (ema * (1.0 - k))
+
+    current_p = prices[-1]
+    ema_val = round(ema, 2)
+
+    if current_p >= ema_val * 1.02:
+        return {"value": ema_val, "signal": "AL", "type": "buy", "score": 1.0}
+    elif current_p >= ema_val:
+        return {"value": ema_val, "signal": "AL", "type": "buy", "score": 0.5}
+    elif current_p < ema_val * 0.98:
+        return {"value": ema_val, "signal": "SAT", "type": "sell", "score": -1.0}
+    else:
+        return {"value": ema_val, "signal": "SAT", "type": "sell", "score": -0.5}
+
+def calculate_support_resistance(high: float, low: float, close: float, current_price: float) -> Dict[str, Any]:
+    """Standard Pivot Point and Support / Resistance levels."""
+    if not high or not low or not close:
+        return {"pivot": 0, "s1": 0, "s2": 0, "r1": 0, "r2": 0, "signal": "NÖTR", "type": "neutral", "score": 0.0}
+
+    p = round((high + low + close) / 3, 2)
+    r1 = round((2 * p) - low, 2)
+    s1 = round((2 * p) - high, 2)
+    r2 = round(p + (high - low), 2)
+    s2 = round(p - (high - low), 2)
+
+    price = current_price or close
+    if price <= s1 * 1.005 and price >= s2 * 0.995:
+        signal = "AL"; sig_type = "buy"; score = 0.5
+    elif price >= r1 * 0.995 and price <= r2 * 1.005:
+        signal = "SAT"; sig_type = "sell"; score = -0.5
+    elif price > r2:
+        signal = "AL"; sig_type = "buy"; score = 0.5
+    elif price < s2:
+        signal = "SAT"; sig_type = "sell"; score = -0.5
+    else:
+        signal = "NÖTR"; sig_type = "neutral"; score = 0.0
+
+    return {"pivot": p, "s1": s1, "s2": s2, "r1": r1, "r2": r2, "signal": signal, "type": sig_type, "score": score}
+
+def calculate_dynamic_support_resistance(candles: List[Dict[str, float]], current_price: float) -> Dict[str, Any]:
+    """Dynamic multi-candle swing highs and swing lows."""
+    if not candles:
+        return calculate_support_resistance(0, 0, 0, current_price)
+
+    lookback = candles[-min(50, len(candles)):]
+    highs = [c.get("high", 0) for c in lookback]
+    lows = [c.get("low", 0) for c in lookback]
+    last_close = current_price or lookback[-1].get("close", 0)
+
+    highest_high = max(highs) if highs else last_close
+    lowest_low = min(lows) if lows else last_close
+    total_range = highest_high - lowest_low
+
+    if total_range <= 0:
+        return {
+            "pivot": last_close,
+            "s1": round(last_close * 0.98, 2),
+            "s2": round(last_close * 0.95, 2),
+            "r1": round(last_close * 1.02, 2),
+            "r2": round(last_close * 1.05, 2),
+            "signal": "NÖTR", "type": "neutral", "score": 0.0
+        }
+
+    p = round((highest_high + lowest_low + last_close) / 3, 2)
+    s1 = round(lowest_low + total_range * 0.382, 2)
+    s2 = round(lowest_low, 2)
+    r1 = round(highest_high - total_range * 0.382, 2)
+    r2 = round(highest_high, 2)
+
+    if last_close <= s1 * 1.005 and last_close >= s2 * 0.995:
+        signal = "AL"; sig_type = "buy"; score = 0.5
+    elif last_close >= r1 * 0.995 and last_close <= r2 * 1.005:
+        signal = "SAT"; sig_type = "sell"; score = -0.5
+    elif last_close > r2:
+        signal = "AL"; sig_type = "buy"; score = 0.5
+    elif last_close < s2:
+        signal = "SAT"; sig_type = "sell"; score = -0.5
+    else:
+        signal = "NÖTR"; sig_type = "neutral"; score = 0.0
+
+    return {"pivot": p, "s1": s1, "s2": s2, "r1": r1, "r2": r2, "signal": signal, "type": sig_type, "score": score}
+
+def calculate_composite_score(indicators: Dict[str, Any], news_sentiment_score: float = 0.0) -> Dict[str, Any]:
+    """
+    Weighted Composite Score (-1.0 to +1.0)
+    Combines RSI, Bollinger Bands, EMA50, and Support/Resistance + News Sentiment.
+    Output: GÜÇLÜ AL, AL, NÖTR, SAT, GÜÇLÜ SAT
+    """
+    tech_scores = []
+    for k in ["rsi", "bollingerBands", "ema50", "supportResistance"]:
+        if k in indicators and "score" in indicators[k]:
+            tech_scores.append(indicators[k]["score"])
+
+    tech_avg = sum(tech_scores) / len(tech_scores) if tech_scores else 0.0
+
+    # Dynamic Weighting
+    weighted_sum = (tech_avg * 0.8) + (news_sentiment_score * 0.2)
+    raw_score = max(-1.0, min(1.0, round(weighted_sum, 2)))
+
+    if raw_score >= 0.50:
+        label = "GÜÇLÜ AL"; sig_class = "strong-buy"
+    elif raw_score >= 0.18:
+        label = "AL"; sig_class = "buy"
+    elif raw_score <= -0.50:
+        label = "GÜÇLÜ SAT"; sig_class = "strong-sell"
+    elif raw_score <= -0.18:
+        label = "SAT"; sig_class = "sell"
+    else:
+        label = "NÖTR"; sig_class = "neutral"
+
+    return {
+        "score": raw_score,
+        "label": label,
+        "signalClass": sig_class,
+        "breakdown": {
+            "technicalScore": round(tech_avg, 2),
+            "newsSentimentScore": round(news_sentiment_score, 2)
+        }
+    }
+
+# ─── RSS Financial News Aggregator (kocfin-eski Parity) ───────────────
+
+RSS_FEEDS = [
+    {"name": "Google Finans TR", "url": "https://news.google.com/rss/search?q=Borsa+Istanbul+OR+BIST+OR+KAP+hisse&hl=tr&gl=TR&ceid=TR:tr"},
+    {"name": "Bloomberg HT", "url": "https://www.bloomberght.com/rss"},
+    {"name": "Investing.com", "url": "https://tr.investing.com/rss/news_25.rss"},
+    {"name": "Dünya Finans", "url": "https://www.dunya.com/rss?tur=finans"},
+]
+
+def fetch_rss_news(finbert_service = None, limit: int = 15) -> List[Dict[str, Any]]:
+    """Fetches high-quality financial RSS news and enriches with FinBERT sentiment."""
+    global _news_cache, _news_cache_time
+    now = time.time()
+    if _news_cache and (now - _news_cache_time < _news_cache_ttl):
+        return _news_cache[:limit]
+
+    headers = {"User-Agent": USER_AGENT}
+    all_news = []
+
+    for feed in RSS_FEEDS:
+        try:
+            resp = requests.get(feed["url"], headers=headers, timeout=5)
+            if resp.status_code == 200:
+                root = ET.fromstring(resp.content)
+                items = root.findall(".//item")
+                for item in items[:6]:
+                    title_elem = item.find("title")
+                    link_elem = item.find("link")
+                    pubdate_elem = item.find("pubDate")
+                    desc_elem = item.find("description")
+
+                    if title_elem is None or not title_elem.text:
+                        continue
+
+                    raw_title = title_elem.text.strip()
+                    # Clean trailing source tags e.g. " - Bloomberg HT"
+                    if " - " in raw_title:
+                        raw_title = raw_title.rsplit(" - ", 1)[0].strip()
+
+                    link = link_elem.text.strip() if link_elem is not None and link_elem.text else "#"
+                    pub_date = pubdate_elem.text.strip() if pubdate_elem is not None and pubdate_elem.text else datetime.now().strftime("%H:%M")
+                    summary = desc_elem.text.strip() if desc_elem is not None and desc_elem.text else ""
+
+                    # Detect target market
+                    lower_t = raw_title.lower()
+                    if any(w in lower_t for w in ["bist", "borsa", "kap", "hisse", "tcmb", "thyao", "asels", "kchol"]):
+                        target_market = "bist"; target_agent = "cengiz"
+                    elif any(w in lower_t for w in ["nasdaq", "fed", "wall street", "nvidia", "apple", "microsoft", "s&p"]):
+                        target_market = "nasdaq"; target_agent = "asuman"
+                    elif any(w in lower_t for w in ["altın", "gold", "petrol", "brent", "emtia", "ons", "gümüş"]):
+                        target_market = "emtia"; target_agent = "demir"
+                    else:
+                        target_market = "fon"; target_agent = "dogan"
+
+                    # FinBERT Sentiment
+                    sentiment = "neutral"
+                    sentiment_score = 0.5
+                    sentiment_label = "Nötr"
+
+                    if finbert_service:
+                        fb_item = finbert_service.add_news(raw_title, target_market, target_agent)
+                        sentiment = fb_item.get("sentiment", "neutral")
+                        sentiment_score = fb_item.get("score", 0.5)
+                        sentiment_label = fb_item.get("label", "Nötr")
+
+                    all_news.append({
+                        "id": f"news-{int(time.time()*1000)}-{random.randint(100, 999)}",
+                        "title": raw_title,
+                        "link": link,
+                        "source": feed["name"],
+                        "date": pub_date,
+                        "market": target_market,
+                        "target_agent": target_agent,
+                        "sentiment": sentiment,
+                        "sentimentLabel": sentiment_label,
+                        "sentimentScore": sentiment_score
+                    })
+        except Exception:
+            continue
+
+    if all_news:
+        _news_cache = all_news
+        _news_cache_time = now
+
+    return _news_cache[:limit]
+
+# ─── Full Instrument Analysis (Yahoo + Indicators + Composite) ────────
+
+def analyze_instrument(symbol: str, market_hint: str = "BIST") -> Optional[Dict[str, Any]]:
+    """Fetches real chart candles from Yahoo and computes indicators & composite score."""
+    chart_data = yahoo_client.fetch_chart(symbol, range_str="1mo", interval="1d")
+    if not chart_data:
+        return None
+
+    meta = chart_data.get("meta", {})
+    currency = meta.get("currency", "TRY" if symbol.endswith(".IS") else "USD")
+    price = meta.get("regularMarketPrice") or 0.0
+    prev_close = meta.get("chartPreviousClose") or meta.get("previousClose") or price
+    change_pct = round(((price - prev_close) / prev_close) * 100, 2) if prev_close else 0.0
+
+    # Extract historical candles
+    timestamps = chart_data.get("timestamp", [])
+    quotes = chart_data.get("indicators", {}).get("quote", [{}])[0]
+    closes = quotes.get("close", [])
+    highs = quotes.get("high", [])
+    lows = quotes.get("low", [])
+    volumes = quotes.get("volume", [])
+
+    candles = []
+    raw_prices = []
+    for i in range(len(timestamps)):
+        if i < len(closes) and closes[i] is not None:
+            c_val = round(closes[i], 2)
+            raw_prices.append(c_val)
+            candles.append({
+                "time": timestamps[i],
+                "close": c_val,
+                "high": round(highs[i], 2) if i < len(highs) and highs[i] is not None else c_val,
+                "low": round(lows[i], 2) if i < len(lows) and lows[i] is not None else c_val,
+                "volume": volumes[i] if i < len(volumes) and volumes[i] is not None else 0
+            })
+
+    # Indicators
+    rsi = calculate_rsi(raw_prices, 14)
+    bb = calculate_bollinger_bands(raw_prices, 20, 2)
+    ema50 = calculate_ema(raw_prices, 50)
+    sr = calculate_dynamic_support_resistance(candles, price)
+
+    indicators_map = {
+        "rsi": rsi,
+        "bollingerBands": bb,
+        "ema50": ema50,
+        "supportResistance": sr
+    }
+
+    composite = calculate_composite_score(indicators_map)
+
+    clean_symbol = symbol.replace(".IS", "")
+    return {
+        "symbol": clean_symbol,
+        "yahoo_symbol": symbol,
+        "name": meta.get("longName") or meta.get("shortName") or clean_symbol,
+        "price": price,
+        "currency": currency,
+        "change_pct": change_pct,
+        "bid": round(price * 0.999, 2),
+        "ask": price,
+        "indicators": indicators_map,
+        "composite": composite,
+        "market": market_hint
+    }

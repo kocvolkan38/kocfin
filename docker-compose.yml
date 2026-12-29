@@ -1,0 +1,23 @@
+version: '3.8'
+
+services:
+  kocfin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kocfin-app
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - NVIDIA_API_KEY=${NVIDIA_API_KEY:-}
+      - NVIDIA_MODEL=${NVIDIA_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+    env_file:
+      - path: backend/.env
+        required: false
+    # Optional persistent storage for cache or logs if needed
+    volumes:
+      - kocfin-data:/app/backend/data
+
+volumes:
+  kocfin-data:
