@@ -679,13 +679,15 @@ export const App: React.FC = () => {
           applyPortfolioWithNotifications(nextPort);
           engine.showVolkanDecision(dec.badge);
           engine.showSpeechBubble('volkan', `${dec.badge.symbol}: ${dec.badge.text}`, 'decision', 5000);
-          emitAppNotification(
-            'volkanDecisions',
-            `Volkan: ${dec.badge.symbol} ${dec.badge.text}`,
-            dec.message,
-            false,
-            { tab: 'portfolio' }
-          );
+          if (dec.badge.type === 'APPROVED') {
+            emitAppNotification(
+              'volkanDecisions',
+              `Volkan: ${dec.badge.symbol} ${dec.badge.text}`,
+              dec.message,
+              false,
+              { tab: 'portfolio' }
+            );
+          }
           setLogs(prev => [
             { id: `d-dec-${Date.now()}`, timestamp: ts, agent_id: 'volkan', agent_name: 'Volkan', category: dec.badge.type === 'APPROVED' ? 'PORTFÖY ONAY' : 'PORTFÖY RET', message: dec.message },
             ...prev.slice(0, 99),
@@ -861,13 +863,15 @@ export const App: React.FC = () => {
               engine?.showSpeechBubble('volkan', data.bubble, 'decision', 6000);
               if (data.decision_badge) {
                 engine?.showVolkanDecision(data.decision_badge);
-                emitAppNotification(
-                  'volkanDecisions',
-                  `Volkan: ${data.decision_badge.symbol} ${data.decision_badge.text}`,
-                  data.message || data.decision_badge.reason || 'Portföy kararı güncellendi.',
-                  false,
-                  { tab: 'portfolio' }
-                );
+                if (data.decision_badge.type === 'APPROVED') {
+                  emitAppNotification(
+                    'volkanDecisions',
+                    `Volkan: ${data.decision_badge.symbol} ${data.decision_badge.text}`,
+                    data.message || data.decision_badge.reason || 'Portföy kararı onaylandı.',
+                    false,
+                    { tab: 'portfolio' }
+                  );
+                }
               }
               if (data.thoughts) updateThoughts(data.thoughts);
               if (data.portfolio) applyPortfolioWithNotifications(data.portfolio);

@@ -1,4 +1,4 @@
-export const APP_VERSION = '3.3.1';
+export const APP_VERSION = '3.3.2';
 export const GITHUB_OWNER = 'kocvolkan38';
 export const GITHUB_REPO = 'kocfin';
 export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;

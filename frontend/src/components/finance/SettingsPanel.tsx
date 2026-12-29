@@ -64,7 +64,7 @@ const NOTIF_ITEMS: Array<{ key: NotificationCategory; title: string; desc: strin
   { key: 'signalChanges', title: '🔄 Sinyal Değişimleri (AL ↔ SAT)', desc: 'Bir hissede/emtiada sinyal yön değiştirdiğinde (örn. AL → SAT) bildir' },
   { key: 'portfolioAdd', title: '💼 Portföye Yeni Eklenen Enstrüman', desc: 'Portföye yeni hisse, fon veya emtia eklendiğinde bildir' },
   { key: 'portfolioRemove', title: '📤 Portföyden Çıkarılan Enstrüman', desc: 'Bir varlık satıldığında veya portföyden çıkarıldığında bildir' },
-  { key: 'volkanDecisions', title: '✅ Volkan Kararları (Onay / Ret)', desc: 'Volkan portföy işlemini onayladığında veya 24s kuralıyla reddettiğinde bildir' },
+  { key: 'volkanDecisions', title: '✅ Volkan Onay Kararları', desc: 'Volkan bir portföy işlemini onayladığında bildir (reddedilen kararlar için bildirim gelmez)' },
   { key: 'priceAlerts', title: '📈 Sert Fiyat Hareketleri (±%2+)', desc: 'Takip edilen enstrümanlarda ani yükseliş/düşüş olduğunda bildir' },
 ];
 
